@@ -94,7 +94,7 @@ thumb_get :: proc(path: string, mtime: i64, kind: Kind) -> ^Thumb {
 		if img, ierr := image.load_from_file(cp, {.alpha_add_if_missing}, context.temp_allocator); ierr == nil && img.depth == 8 && img.channels == 4 {
 			t := Thumb{state = .Ready, w = img.width, h = img.height, used = frame_no}
 			t.px = make([]u32, t.w * t.h)
-			src := img.pixels.buf[:]
+			src := image_bytes(img)
 			for i in 0 ..< t.w * t.h {
 				a := u32(src[i * 4 + 3])
 				t.px[i] = a << 24 | (u32(src[i * 4]) * a / 255) << 16 | (u32(src[i * 4 + 1]) * a / 255) << 8 | u32(src[i * 4 + 2]) * a / 255

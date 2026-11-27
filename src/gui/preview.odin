@@ -89,7 +89,7 @@ set_pixels :: proc(px_: []u32, w, h: int) {
 @(private = "file")
 set_image :: proc(img: ^image.Image) -> bool {
 	if img == nil || img.depth != 8 || img.channels < 3 do return false
-	src := img.pixels.buf[:]
+	src := image_bytes(img)
 	ch := img.channels
 	// box-downscale to MAX_PREVIEW so a 50 MP photo doesn't stay in memory
 	sc := max(1, int(math.ceil(f32(max(img.width, img.height)) / MAX_PREVIEW)))

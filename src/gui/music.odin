@@ -415,7 +415,7 @@ meta_worker :: proc(m: ^Meta) {
 		if img, e := image.load_from_bytes(img_bytes, {.alpha_add_if_missing}, context.temp_allocator); e == nil && img.depth == 8 && img.channels >= 3 {
 			m.cw, m.ch = img.width, img.height
 			m.cover = make([]u32, m.cw * m.ch)
-			px := img.pixels.buf[:]
+			px := image_bytes(img)
 			ch := img.channels
 			for i in 0 ..< m.cw * m.ch {
 				m.cover[i] = 0xff000000 | u32(px[i * ch]) << 16 | u32(px[i * ch + 1]) << 8 | u32(px[i * ch + 2])

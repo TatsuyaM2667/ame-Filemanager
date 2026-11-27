@@ -298,7 +298,7 @@ lang_icon_known :: proc(name: string) -> bool {
 png_icon :: proc(data: []u8, s: int) -> []u32 {
 	img, err := png.load_from_bytes(data, {.alpha_add_if_missing}, context.temp_allocator)
 	if err != nil || img == nil || img.channels != 4 || img.width <= 0 || img.height <= 0 || img.width > 1024 || img.height > 1024 do return nil
-	px := img.pixels.buf[:]
+	px := image_bytes(img)
 	c := 2 if img.depth == 16 else 1 // bytes per channel; 16-bit is big-endian, so the first byte is the high one
 	if len(px) < img.width * img.height * 4 * c do return nil
 	src := make([]u32, img.width * img.height, context.temp_allocator)
