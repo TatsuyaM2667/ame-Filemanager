@@ -93,11 +93,11 @@ Pending :: struct {
 
 Dialog :: enum {
 	None, Rename, Mkdir, Compress, Confirm_Delete, Confirm_Empty_Trash, Props, Batch_Rename, Tag_Edit, Tag_Pick,
-	New_File, Select_Pattern, Connect, Uninstall, Cleanup,
+	New_File, Select_Pattern, Connect, Uninstall, Cleanup, Overwrite,
 }
 
 Focus :: enum {
-	None, Path, Search, Dialog,
+	None, Path, Search, Dialog, Chooser,
 }
 
 Sort_Key :: enum {
@@ -379,6 +379,7 @@ refilter :: proc() {
 	for e, i in app.entries {
 		if i >= app.base_count && q == "" do break
 		if !app.show_hidden && e.hidden do continue
+		if chooser_hides(&app.entries[i]) do continue
 		if q != "" && !e.content_hit && !strings.contains(strings.to_lower(filepath.base(e.name), context.temp_allocator), q) do continue
 		if app.lang_filter != "" {
 			_, label := entry_lang(&app.entries[i])
@@ -445,6 +446,7 @@ go_to :: proc(path: string, mode := Nav.Push, select_name := "") -> bool {
 		}
 	}
 	title := fmt.tprintf("%s — Ame-FileManager", location_name())
+	if chooser_active() do title = chooser.title if chooser.title != "" else ("保存" if chooser.mode == .Save else "ファイルを選択")
 	plat_set_title(string(title))
 	return true
 }
@@ -628,6 +630,10 @@ open_entry :: proc(vi: int) {
 		go_to(p)
 		return
 	}
+	if chooser_active() { // picking a file for another app: opening it means choosing it
+		chooser_open(vi)
+		return
+	}
 	if is_audio(e) {
 		music_play_entry(vi) // songs play right here, Apple Music style
 		return
@@ -668,6 +674,7 @@ dialog_ok :: proc() {
 	case .Connect:        connect_ok()
 	case .Uninstall:      uninstall_ok()
 	case .Cleanup:        cleanup_ok()
+	case .Overwrite:      chooser_overwrite_ok()
 	case .Select_Pattern: select_pattern_ok()
 	case .Rename:
 		vi := app.dialog_target
@@ -770,6 +777,7 @@ run_pending :: proc() {
 		case .None:
 		case .Open:
 			if p.i >= 0 && p.i < len(app.entries) do open_entry(p.i)
+			else if chooser_active() && (chooser.mode != .Open || !selection_has_dir()) do chooser_accept() // Enter: choose (several files too)
 			else do for vi in selection() {open_entry(vi); if app.entries[vi].is_dir do break}
 		case .Back:
 			if n := len(app.back); n > 0 {
@@ -1130,7 +1138,12 @@ active_edit :: proc() -> ^Edit {
 	switch app.edit_focus {
 	case .Path:   return &app.path_edit
 	case .Search: return &app.search
-	case .Dialog: return &app.dlg_edit if app.dialog == .Rename || app.dialog == .Mkdir || app.dialog == .Compress || app.dialog == .Batch_Rename || app.dialog == .Tag_Edit else nil
+	case .Dialog:
+		#partial switch app.dialog {
+		case .Rename, .Mkdir, .Compress, .Batch_Rename, .Tag_Edit, .New_File, .Select_Pattern, .Connect: return &app.dlg_edit
+		}
+		return nil
+	case .Chooser: return &chooser.name
 	case .None:
 	}
 	return nil
@@ -1348,8 +1361,9 @@ frame :: proc() {
 	draw_header({cx, 0, W - cx, app.header_h})
 	fill({cx, app.header_h - 1, W - cx, 1}, LINE)
 
+	chh := chooser_height() // the open / save bar when picking a file for another app
 	ph := player_height()
-	area := Rect{cx, app.header_h, W - cx, H - app.header_h - ph}
+	area := Rect{cx, app.header_h, W - cx, H - app.header_h - ph - chh}
 	// Now Playing fully open covers the panes: don't spend time drawing what can't be seen
 	covered := mu.full && now_s() - mu.full_t0 > 0.45
 	if covered {
@@ -1367,7 +1381,8 @@ frame :: proc() {
 	} else {
 		draw_pane(area, true)
 	}
-	if !covered do draw_player({cx, H - ph, W - cx, ph})
+	if !covered do draw_player({cx, H - ph - chh, W - cx, ph})
+	draw_chooser_bar({cx, H - chh, W - cx, chh})
 
 	app.blocked = app.menu_open || app.dialog != .None || pv.open || dn.open
 	draw_now_playing({cx, app.header_h, W - cx, H - app.header_h})
@@ -1875,6 +1890,9 @@ draw_dialog :: proc(W, H: f32) {
 	case .Cleanup:
 		title, body = cleanup_text()
 		ok, style = "削除", 2
+	case .Overwrite:
+		title = fmt.tprintf("「%s」は既にあります。上書きしますか？", filepath.base(chooser.overwrite))
+		body, ok, style = "今の内容は置き換えられます。", "上書き", 2
 	case .None, .Props, .Batch_Rename, .Tag_Edit, .Tag_Pick: // drawn elsewhere
 	}
 	tsize := fs(16)
@@ -2025,6 +2043,8 @@ on_key :: proc(ev: Ev) {
 				p := strings.clone(strings.trim_space(edit_str(&app.path_edit)), context.temp_allocator)
 				if strings.has_prefix(p, "~") do p = strings.concatenate({app.home, p[1:]}, context.temp_allocator)
 				push(.Navigate, 0, p)
+			} else if app.edit_focus == .Chooser {
+				chooser_accept() // the save name: Enter saves
 			} else {
 				app.edit_focus = .None
 				if len(selection()) == 0 && len(app.view) > 0 do move_focus(-len(app.view), false)
@@ -2082,6 +2102,8 @@ on_key :: proc(ev: Ev) {
 	case key == K_DOWN: move_focus(cols, shift)
 	case key == K_HOME: move_focus(-len(app.view), shift)
 	case key == K_END: move_focus(len(app.view), shift)
+	case key == K_ESCAPE && chooser_active() && !app.searching && len(selection()) == 0:
+		chooser_cancel()
 	case key == K_ESCAPE:
 		if app.searching {app.searching = false; refilter()}
 		else do clear_sel()
@@ -2223,6 +2245,7 @@ dump_frame :: proc(path: string) {
 main :: proc() {
 	if len(os.args) >= 2 && os.args[1] == "--render" do os.exit(render_helper_main(os.args[2:])) // document renderer (viewer.odin)
 	if len(os.args) >= 2 && os.args[1] == "--hold" do os.exit(hold_main(os.args[2:])) // inside a removal's terminal (pkgs.odin)
+	if len(os.args) >= 2 && os.args[1] == "--portal" do os.exit(portal_main()) // the file chooser service (portal.odin)
 	opacity := 0.7
 	if s := os.get_env("GF_OPACITY", context.temp_allocator); s != "" {
 		if v, ok := strconv.parse_f64(s); ok do opacity = clamp(v, 0, 1)
@@ -2255,7 +2278,9 @@ main :: proc() {
 
 	project_async = true
 	start := app.home // a plain start always opens Home
-	if len(os.args) > 1 {
+	if len(os.args) > 2 && os.args[1] == "--choose" { // a file chooser for another app (chooser.odin)
+		if f := chooser_parse(os.args[2:]); f != "" && os.is_dir(f) do start = f
+	} else if len(os.args) > 1 {
 		start = os.args[1]
 		if strings.has_prefix(start, "file://") do start = start[7:]
 		if !os.is_dir(start) do start = filepath.dir(start)

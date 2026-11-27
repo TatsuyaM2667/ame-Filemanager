@@ -724,3 +724,46 @@ test_tag_colors :: proc(t: ^testing.T) {
 	h, s, v := rgb_to_hsv(0x1e66f5)
 	testing.expect_value(t, hsv_to_rgb(h, s, v), u32(0x1e66f5)) // round trip
 }
+
+@(test)
+test_file_chooser :: proc(t: ^testing.T) {
+	saved, saved_ch := app, chooser
+	defer {app = saved; chooser = saved_ch}
+	// what the portal passes is what the window reads back
+	req := Chooser_Request{save = true, title = "保存", current_name = "photo.final.png", current_folder = "/tmp"}
+	req.filters = make([dynamic]Chooser_Filter, context.temp_allocator)
+	append(&req.filters, Chooser_Filter{"画像", "*.png *.jpg"}, Chooser_Filter{"すべて", "*"})
+	argv := chooser_argv(req)
+	chooser = {}
+	chooser.filters = make([dynamic]Chooser_Filter, context.temp_allocator)
+	testing.expect_value(t, chooser_parse(argv[2:]), "/tmp")
+	testing.expect_value(t, chooser.mode, Chooser_Mode.Save)
+	testing.expect_value(t, chooser.title, "保存")
+	testing.expect_value(t, len(chooser.filters), 2)
+	testing.expect_value(t, edit_str(&chooser.name), "photo.final.png")
+	testing.expect_value(t, chooser.name.cur, 11) // selection stops before ".png"
+	// the filter hides other files, never folders
+	a := Entry{name = "a.PNG"}
+	b := Entry{name = "b.txt"}
+	d := Entry{name = "dir", is_dir = true}
+	testing.expect(t, !chooser_hides(&a) && chooser_hides(&b) && !chooser_hides(&d))
+	chooser.filter = 1
+	testing.expect(t, !chooser_hides(&b))
+	// saving over an existing file asks first; a new name answers straight away
+	dir :: "/tmp/ame-fm-test-chooser"
+	defer _ = os.remove_all(dir)
+	_ = os.make_directory(dir)
+	_ = os.write_entire_file(dir + "/old.txt", transmute([]u8)string("x"))
+	app.cwd, app.running, app.dialog = dir, true, .None
+	edit_set(&chooser.name, "old.txt")
+	chooser_accept()
+	testing.expect_value(t, app.dialog, Dialog.Overwrite)
+	testing.expect(t, app.running)
+	app.dialog = .None
+	edit_set(&chooser.name, "../x")
+	chooser_accept()
+	testing.expect(t, app.running) // no slashes in a name
+	edit_set(&chooser.name, "new.txt")
+	chooser_accept()
+	testing.expect(t, !app.running)
+}

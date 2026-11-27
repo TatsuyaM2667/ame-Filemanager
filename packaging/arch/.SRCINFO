@@ -16,6 +16,7 @@ pkgbase = ame-filemanager-git
 	depends = hicolor-icon-theme
 	depends = ttf-nerd-fonts-symbols
 	depends = noto-fonts-cjk
+	optdepends = xdg-desktop-portal: be the open / save dialog of browsers and other apps
 	optdepends = ffmpeg: thumbnails, video / audio, conversion, music player
 	optdepends = poppler-glib: PDF viewer
 	optdepends = librsvg: SVG viewer

@@ -7,7 +7,8 @@ arch=(x86_64 aarch64)
 url="https://github.com/TatsuyaM2667/ame-Filemanager"
 license=(MIT)
 depends=(wayland libxkbcommon freetype2 libarchive xdg-utils hicolor-icon-theme ttf-nerd-fonts-symbols noto-fonts-cjk)
-optdepends=('ffmpeg: thumbnails, video / audio, conversion, music player'
+optdepends=('xdg-desktop-portal: be the open / save dialog of browsers and other apps'
+            'ffmpeg: thumbnails, video / audio, conversion, music player'
             'poppler-glib: PDF viewer'
             'librsvg: SVG viewer'
             'ripgrep: faster search inside files'
@@ -49,6 +50,11 @@ package() {
     install -Dm755 ame-filemanager "$pkgdir/usr/bin/ame-filemanager"
     install -Dm644 ame-filemanager.desktop "$pkgdir/usr/share/applications/ame-filemanager.desktop"
     install -Dm644 assets/ame-filemanager.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/ame-filemanager.svg"
+    # file chooser for other apps (xdg-desktop-portal); users pick it in portals.conf:
+    #   org.freedesktop.impl.portal.FileChooser=amefm
+    install -Dm644 packaging/portal/amefm.portal "$pkgdir/usr/share/xdg-desktop-portal/portals/amefm.portal"
+    sed 's|@BIN@|/usr/bin/ame-filemanager|' packaging/portal/org.freedesktop.impl.portal.desktop.amefm.service \
+        | install -Dm644 /dev/stdin "$pkgdir/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.amefm.service"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     install -Dm644 assets/icons/SOURCES.md "$pkgdir/usr/share/licenses/$pkgname/ICONS.md"
 }

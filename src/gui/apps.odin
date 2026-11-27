@@ -17,7 +17,6 @@ App_Entry :: struct {
 open_with: [dynamic]App_Entry // the apps in the open menu (labels must outlive frames)
 open_with_target: string // the path they open
 
-@(private = "file")
 app_dirs :: proc() -> [dynamic]string {
 	dirs := make([dynamic]string, context.temp_allocator)
 	data_home := os.get_env("XDG_DATA_HOME", context.temp_allocator)

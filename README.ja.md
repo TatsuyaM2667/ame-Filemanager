@@ -77,6 +77,10 @@
 - **ブックマーク**（GNOME と共通）、**USB ドライブ**（udisks2 でマウント／取り出し）、**Git の状態**表示、**プロパティ**（Ctrl+I）、**まとめて名前変更**
   （複数選択して F2。`*` = 元の名前、`##` = 番号）。
 - **ドーナツ型の右クリックメニュー**: 変換ドーナツと同じく渦を巻いて開きます。色ラベルはリングの下の弧に並びます。
+- **ほかのアプリの「開く」「保存」ダイアログ**: ブラウザのアップロードや「名前を付けて保存」など、
+  xdg-desktop-portal を使うアプリから Ame-FileManager が開き、下のバーで選んで「開く」「保存」。
+  種類の絞り込み、保存名の入力、上書き確認つき。`install.sh` が設定します（1 ファイルだけ root が必要で、
+  そのコマンドを表示します）。Firefox は about:config で `widget.use-xdg-desktop-portal.file-picker` を `1` に。
 - **なめらかなアニメーション**（スクロール、フォルダーを開いた時の連続表示、メニュー、ダイアログ、通知）。
   動いている間だけ描画するので軽いままです。
 
@@ -180,7 +184,8 @@ src/gui/     Odin の GUI: Wayland クライアント (wl.odin)、描画 (draw.o
              （--render の別プロセスを含む）、圧縮ファイル、音楽、並べ替え (sorting.odin)、
              ドラッグ＆ドロップ (dnd.odin)、言語・フレームワークのアイコン (lang.odin)、
              アプリから開く (apps.odin)、中身検索 (content.odin)、SFTP (net.odin)、
-             ストレージ (storage.odin・sunburst.odin)、パッケージ (pkgs.odin)、小さな便利機能 (features.odin)
+             ストレージ (storage.odin・sunburst.odin)、パッケージ (pkgs.odin)、小さな便利機能 (features.odin)、
+             ほかのアプリのファイル選択 (portal.odin = D-Bus サービス、chooser.odin = 選択モード)
 assets/icons 実行ファイルに埋め込むロゴの SVG 約 80 個（出典とライセンス: SOURCES.md）
 src/cli/     gf-cli: コアを使う小さな Zig 0.13 製コマンド（任意）
 tests/       コアのテスト（ゴミ箱、コピー・移動のエラー）。GUI のテストはコードの隣

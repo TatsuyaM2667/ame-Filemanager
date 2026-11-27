@@ -67,4 +67,26 @@ if [ -z "$NO_DEFAULT" ]; then
     echo "Ame-FileManager is now the default file manager (undo: NO_DEFAULT=1 and set another app with xdg-mime)"
 fi
 
+# file chooser for other apps ("upload" / "save as" in browsers…) through xdg-desktop-portal
+if [ -z "$NO_PORTAL" ]; then
+    mkdir -p "$PREFIX/share/dbus-1/services"
+    sed "s|@BIN@|$PREFIX/bin/ame-filemanager|" packaging/portal/org.freedesktop.impl.portal.desktop.amefm.service \
+        > "$PREFIX/share/dbus-1/services/org.freedesktop.impl.portal.desktop.amefm.service"
+    pdir=/usr/share/xdg-desktop-portal/portals   # xdg-desktop-portal reads .portal files only here
+    if [ -w "$pdir" ]; then
+        install -m 644 packaging/portal/amefm.portal "$pdir/amefm.portal"
+    elif [ ! -f "$pdir/amefm.portal" ]; then
+        echo "File chooser: run once as root →  sudo install -m 644 packaging/portal/amefm.portal $pdir/"
+    fi
+    # prefer it for FileChooser in every portals.conf the user has (create one if none)
+    cdir="${XDG_CONFIG_HOME:-$HOME/.config}/xdg-desktop-portal"
+    mkdir -p "$cdir"
+    ls "$cdir"/*portals.conf >/dev/null 2>&1 || printf '[preferred]\n' > "$cdir/portals.conf"
+    for c in "$cdir"/*portals.conf; do
+        grep -q '^\[preferred\]' "$c" || printf '[preferred]\n' >> "$c"
+        awk '!/^org\.freedesktop\.impl\.portal\.FileChooser=/ {print} /^\[preferred\]$/ {print "org.freedesktop.impl.portal.FileChooser=amefm"}' "$c" > "$c.tmp" && mv "$c.tmp" "$c"
+    done
+    echo "File chooser installed (takes effect after logging in again; undo: NO_PORTAL=1, remove the FileChooser= line in $cdir)"
+fi
+
 echo "Installed: $PREFIX/bin/ame-filemanager"

@@ -89,6 +89,10 @@ so it idles at **0% CPU and about 20–35 MB of RAM** (most of it is the window'
   several items: `*` = old name, `##` = number).
 - **Radial right-click menus** with the same swirl-in animation as the convert donut; tag colors
   sit on an arc under the ring.
+- **Open / save dialog for other apps**: browsers' "upload" and "save as" (and any app that asks
+  xdg-desktop-portal) open Ame-FileManager with an 開く / 保存 bar — file type filters, the name to
+  save as, overwrite check. `install.sh` sets it up; one file needs root (it prints the command).
+  Firefox: set `widget.use-xdg-desktop-portal.file-picker` to `1` in about:config.
 - **Smooth animations** (scrolling, folder-entry cascade, menus, dialogs, toasts) that only draw
   while something moves.
 
@@ -195,7 +199,8 @@ src/gui/     Odin GUI: Wayland client (wl.odin), renderer (draw.odin), fonts (fo
              preview / viewer (+ the --render helper), archives, music, sorting (sorting.odin),
              drag & drop (dnd.odin), language / framework icons (lang.odin), open with
              (apps.odin), content search (content.odin), SFTP (net.odin), storage page
-             (storage.odin, sunburst.odin), packages (pkgs.odin), smaller extras (features.odin)
+             (storage.odin, sunburst.odin), packages (pkgs.odin), smaller extras (features.odin),
+             file chooser for other apps (portal.odin D-Bus service, chooser.odin window mode)
 assets/icons ~80 logo SVGs compiled into the binary (sources and licenses: SOURCES.md)
 src/cli/     gf-cli, a small Zig 0.13 command-line tool on top of the core (optional)
 tests/       Odin core tests (trash, copy / move errors); GUI tests live next to the code
