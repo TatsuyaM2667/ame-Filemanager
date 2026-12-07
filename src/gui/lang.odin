@@ -58,7 +58,7 @@ LG_GO     :: Lang{"go", "Go"}
 LG_DART   :: Lang{"dart", "Dart"}
 LG_RUBY   :: Lang{"ruby", "Ruby"}
 LG_PHP    :: Lang{"php", "PHP"}
-LG_JAVA   :: Lang{"openjdk", "Java"}
+LG_JAVA   :: Lang{"java", "Java"}
 LG_ZIG    :: Lang{"zig", "Zig"}
 
 @(private = "file")
@@ -71,7 +71,7 @@ LANG_BY_EXT := map[string]string {
 	".rs" = "rust", ".go" = "go",
 	".c" = "c", ".h" = "c",
 	".cpp" = "cplusplus", ".cc" = "cplusplus", ".cxx" = "cplusplus", ".hpp" = "cplusplus", ".hh" = "cplusplus", ".hxx" = "cplusplus",
-	".java" = "openjdk", ".kt" = "kotlin", ".kts" = "kotlin",
+	".java" = "java", ".kt" = "kotlin", ".kts" = "kotlin",
 	".lua" = "lua", ".rb" = "ruby",
 	".html" = "html5", ".htm" = "html5", ".css" = "css", ".scss" = "sass", ".sass" = "sass",
 	".r" = "r", ".swift" = "swift", ".php" = "php", ".cs" = "csharp", ".hs" = "haskell",
@@ -491,7 +491,7 @@ project_detect :: proc(dir: string, dirs: ^[dynamic]string = nil) -> (Lang, bool
 @(private = "file")
 LANGUAGE_NAMES := map[string]string {
 	"python" = "Python", "javascript" = "JavaScript", "typescript" = "TypeScript", "react" = "React",
-	"rust" = "Rust", "go" = "Go", "c" = "C", "cplusplus" = "C++", "openjdk" = "Java", "kotlin" = "Kotlin",
+	"rust" = "Rust", "go" = "Go", "c" = "C", "cplusplus" = "C++", "java" = "Java", "kotlin" = "Kotlin",
 	"lua" = "Lua", "ruby" = "Ruby", "html5" = "HTML", "css" = "CSS", "sass" = "Sass", "r" = "R",
 	"swift" = "Swift", "php" = "PHP", "csharp" = "C#", "haskell" = "Haskell", "gnubash" = "Shell",
 	"vuedotjs" = "Vue", "dart" = "Dart", "zig" = "Zig", "nixos" = "Nix", "elixir" = "Elixir",

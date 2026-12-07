@@ -215,6 +215,18 @@ test_svg_rasterize :: proc(t: ^testing.T) {
 	// gradients take the average of their stops; relative commands, compact numbers
 	img = svg_rasterize(`<svg viewBox="0 0 4 4"><defs><linearGradient id="g"><stop stop-color="#000"/><stop stop-color="#fefefe"/></linearGradient></defs><path fill="url(#g)" d="m0 0h4v4h-4z"/></svg>`, 4, context.temp_allocator)
 	testing.expect_value(t, img[5], u32(0xff7f7f7f))
+	// the Java logo is the coffee cup: red steam, blue cup
+	{
+		img = svg_rasterize(#load("../../assets/icons/java.svg", string), 64, context.temp_allocator)
+		red, blue := 0, 0
+		for p in img {
+			if p >> 24 < 200 do continue
+			r, b := (p >> 16) & 0xff, p & 0xff
+			if r > 180 && b < 100 do red += 1
+			if b > 150 && r < 60 do blue += 1
+		}
+		testing.expect(t, red > 50 && blue > 200)
+	}
 }
 
 @(test)
