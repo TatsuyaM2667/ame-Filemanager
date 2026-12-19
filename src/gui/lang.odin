@@ -560,6 +560,10 @@ project_of :: proc(dir: string) -> (Lang, bool) {
 	}
 	p := Project{seen = frame_no}
 	append(&p.dirs, strings.clone(dir))
+	if on_gvfs(dir) { // a phone / camera over USB: far too slow to look inside every folder
+		projects[strings.clone(dir)] = p
+		return {}, false
+	}
 	if project_async {
 		p.pending = true
 		project_queue(dir)

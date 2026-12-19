@@ -10,6 +10,8 @@ _watch_open :: proc() -> posix.FD {
 
 _watch_add :: proc(path: cstring) -> (int, bool) {
 	mask := linux.Inotify_Event_Mask{.CREATE, .DELETE, .MOVED_FROM, .MOVED_TO, .CLOSE_WRITE, .ATTRIB, .DELETE_SELF, .MOVE_SELF, .ONLYDIR}
+	// /dev: only nodes coming and going (plugged devices) — every write to /dev/null or a pty would wake us
+	if string(path) == "/dev" || string(path) == "/dev/bus/usb" || len(string(path)) > 13 && string(path)[:13] == "/dev/bus/usb/" do mask = {.CREATE, .DELETE, .ONLYDIR}
 	wd, err := linux.inotify_add_watch(linux.Fd(watch_fd), path, mask)
 	return int(wd), err == .NONE
 }

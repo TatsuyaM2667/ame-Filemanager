@@ -85,7 +85,7 @@ so it idles at **0% CPU and about 20–35 MB of RAM** (most of it is the window'
 - **Language / framework badge on every folder**: whatever it holds the most code of right now
   (or the framework in its manifest), worked out on a background thread and updated live when
   files are added, downloaded or edited.
-- **Bookmarks** (shared with GNOME), **USB drives** (mount via udisks2 / eject), **Git status** dots, **properties** (Ctrl+I), **batch rename** (F2 on
+- **Bookmarks** (shared with GNOME), **USB drives** (mount via udisks2 / eject), **phones and cameras** (Android over MTP, iPhone, PTP cameras through gvfs: they appear in the sidebar when plugged in, one click connects and opens them), **Git status** dots, **properties** (Ctrl+I), **batch rename** (F2 on
   several items: `*` = old name, `##` = number).
 - **Radial right-click menus** with the same swirl-in animation as the convert donut; tag colors
   sit on an arc under the ring.

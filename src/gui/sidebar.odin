@@ -3,6 +3,7 @@ package main
 // Sidebar: places, bookmarks (shared with GNOME), drives, color tags.
 
 import "core:encoding/json"
+import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
@@ -10,9 +11,11 @@ import "core:strings"
 I_EJECT :: 0xf052
 I_BOOKMARK :: 0xf02e
 I_USB :: 0xf287
+I_PHONE :: 0xf10b
+I_CAMERA :: 0xf030
 
 Device :: struct {
-	label, path, dev: string, // path = mount point ("" if not mounted), dev = /dev/... (Linux)
+	label, path, dev: string, // path = mount point ("" if not mounted), dev = /dev/... (Linux) or a gvfs URI (phones, cameras)
 }
 
 bookmarks: [dynamic]Place
@@ -121,6 +124,7 @@ refresh_devices :: proc() {
 			for fi in infos do if fi.type == .Directory do append(&devices, Device{strings.clone(fi.name), strings.clone(fi.fullpath), strings.clone("")})
 		}
 	}
+	gvfs_devices()
 	if !have_tool("lsblk") do return
 	_, out, _, err := os.process_exec({command = {"lsblk", "-J", "-o", "PATH,LABEL,SIZE,RM,HOTPLUG,MOUNTPOINT,FSTYPE,TYPE"}}, context.temp_allocator)
 	if err != nil do return
@@ -148,6 +152,13 @@ refresh_devices :: proc() {
 }
 
 mount_device :: proc(d: Device) {
+	if is_gvfs_uri(d.dev) { // a phone / camera: gvfs connects it, it shows up under gvfs_root()
+		if pid := spawn({"gio", "mount", d.dev}); pid != 0 {
+			append(&jobs, Job{pid = pid, kind = .Mount, label = strings.clone(d.label), src = strings.clone(d.dev)})
+			toastf("「%s」に接続しています…", d.label)
+		}
+		return
+	}
 	if !have_tool("udisksctl") {
 		toastf("マウントには udisks2（udisksctl）が必要です")
 		return
@@ -160,10 +171,133 @@ mount_device :: proc(d: Device) {
 
 eject_device :: proc(d: Device) {
 	cmd := []string{"udisksctl", "unmount", "-b", d.dev} if have_tool("udisksctl") && d.dev != "" else []string{"umount", d.path}
+	if is_gvfs_uri(d.dev) do cmd = {"gio", "mount", "-u", d.dev}
 	if strings.has_prefix(app.cwd, d.path) do go_to(app.home) // don't keep the drive busy
 	if pid := spawn(cmd); pid != 0 {
 		append(&jobs, Job{pid = pid, kind = .Mount, label = strings.clone(d.label), dest = strings.clone("eject")})
 	}
+}
+
+// Phones (MTP / Apple AFC) and cameras (PTP) through gvfs: `gio mount -li` lists what is plugged
+// in (and its name), connected ones are folders under $XDG_RUNTIME_DIR/gvfs (gvfsd-fuse).
+
+@(private = "file") GVFS_SCHEMES :: [?]string{"mtp", "afc", "gphoto2"}
+@(private = "file") gvfs_dir: Maybe(string)
+
+gvfs_root :: proc() -> string {
+	if d, ok := gvfs_dir.?; ok do return d
+	d := ""
+	if rt := os.get_env("XDG_RUNTIME_DIR", context.temp_allocator); rt != "" {
+		p, _ := filepath.join({rt, "gvfs"}, context.allocator)
+		if os.is_dir(p) do d = p
+	}
+	gvfs_dir = d
+	return d
+}
+
+// A folder on a phone / camera: slow to read, so no deep scans there (language badges…).
+on_gvfs :: proc(path: string) -> bool {
+	r := gvfs_root()
+	return r != "" && strings.has_prefix(path, r) && (len(path) == len(r) || path[len(r)] == '/')
+}
+
+is_gvfs_uri :: proc(uri: string) -> bool {
+	for s in GVFS_SCHEMES do if strings.has_prefix(uri, s) && strings.has_prefix(uri[len(s):], "://") do return true
+	return false
+}
+
+// "mtp://Google_Pixel_7_X/" and the FUSE folder "mtp:host=Google_Pixel_7_X" → "mtp|Google_Pixel_7_X"
+gvfs_key :: proc(scheme, host: string) -> string {
+	h := host
+	if i := strings.index_any(h, "/:,"); i >= 0 do h = h[:i]
+	return strings.concatenate({scheme, "|", h}, context.temp_allocator)
+}
+
+@(private = "file")
+gvfs_devices :: proc() {
+	text := ""
+	if have_tool("gio") {
+		_, out, _, err := os.process_exec({command = {"gio", "mount", "-li"}}, context.temp_allocator)
+		if err == nil do text = string(out)
+	}
+	gvfs_scan(text, gvfs_root())
+}
+
+// Adds to `devices` from `gio mount -li` output and the gvfs FUSE folder `root`.
+gvfs_scan :: proc(gio_out, root: string) {
+	Known :: struct {name, uri: string}
+	mounts := make(map[string]Known, context.temp_allocator) // key -> what gio calls it
+	vols := make([dynamic]Known, context.temp_allocator) // plugged in, maybe not connected
+	{
+		text := gio_out
+		vol := ""
+		for raw in strings.split_lines_iterator(&text) {
+			line := strings.trim_space(raw)
+			switch {
+			case strings.has_prefix(line, "Drive("):
+				vol = ""
+			case strings.has_prefix(line, "Volume("):
+				_, _, vol = strings.partition(line, ": ")
+			case strings.has_prefix(line, "Mount("):
+				_, _, rest := strings.partition(line, ": ")
+				name, _, uri := strings.partition(rest, " -> ")
+				scheme, _, host := strings.partition(uri, "://")
+				if is_gvfs_uri(uri) do mounts[gvfs_key(scheme, host)] = {name, uri}
+				vol = ""
+			case strings.has_prefix(line, "activation_root=") && vol != "":
+				uri := line[len("activation_root="):]
+				if is_gvfs_uri(uri) do append(&vols, Known{vol, uri})
+			}
+		}
+	}
+	connected := make(map[string]bool, context.temp_allocator)
+	if root != "" {
+		infos, _ := os.read_all_directory_by_path(root, context.temp_allocator)
+		for fi in infos {
+			scheme, _, host := strings.partition(fi.name, ":host=")
+			uri := fmt.tprintf("%s://%s/", scheme, host)
+			if host == "" || !is_gvfs_uri(uri) do continue
+			key := gvfs_key(scheme, host)
+			connected[key] = true
+			label, _ := strings.replace_all(host, "_", " ", context.temp_allocator)
+			if k, ok := mounts[key]; ok do label, uri = k.name, k.uri
+			append(&devices, Device{strings.clone(label), strings.clone(fi.fullpath), strings.clone(uri)})
+		}
+	}
+	for v in vols {
+		scheme, _, host := strings.partition(v.uri, "://")
+		if gvfs_key(scheme, host) in connected do continue
+		append(&devices, Device{strings.clone(v.name), strings.clone(""), strings.clone(v.uri)})
+	}
+}
+
+// Live: a plugged / unplugged phone or drive adds / removes nodes in /dev and /dev/bus/usb/NNN;
+// the list is read again a moment later (gvfs needs a second to notice it too).
+@(private = "file") devices_at: i64
+@(private = "file") usb_dirs: [dynamic]string
+
+devices_watch_dirs :: proc(dirs: ^[dynamic]string) {
+	when ODIN_OS != .Linux do return
+	if usb_dirs == nil {
+		usb_dirs = make([dynamic]string)
+		append(&usb_dirs, "/dev")
+		infos, _ := os.read_all_directory_by_path("/dev/bus/usb", context.temp_allocator)
+		for fi in infos do append(&usb_dirs, strings.clone(fi.fullpath))
+	}
+	append(dirs, ..usb_dirs[:])
+}
+
+devices_changed :: proc(dir: string) {
+	for d in usb_dirs do if d == dir {devices_at = ticks_ms() + 1500; return}
+}
+
+devices_deadline :: proc() -> i64 {return devices_at}
+
+devices_tick :: proc() -> bool {
+	if devices_at == 0 || ticks_ms() < devices_at do return false
+	devices_at = 0
+	refresh_devices()
+	return true
 }
 
 // ---------------------------------------------------------------------------
@@ -235,7 +369,8 @@ draw_sidebar :: proc(w, H: f32) {
 	}
 	nav(side_row(&y, w, I_STORAGE, "ストレージ", is_storage_view()), STORAGE, "", .None)
 	for d in devices {
-		r := side_row(&y, w, I_USB, d.label, d.path != "" && app.cwd == d.path, d.path == "")
+		icon: rune = I_CAMERA if strings.has_prefix(d.dev, "gphoto2:") else (I_PHONE if is_gvfs_uri(d.dev) else I_USB)
+		r := side_row(&y, w, icon, d.label, d.path != "" && app.cwd == d.path, d.path == "")
 		if d.path == "" {
 			if clicked(r) do mount_device(d)
 			continue

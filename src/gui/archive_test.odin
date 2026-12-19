@@ -779,3 +779,46 @@ test_file_chooser :: proc(t: ^testing.T) {
 	chooser_accept()
 	testing.expect(t, !app.running)
 }
+
+@(test)
+test_phones_via_gvfs :: proc(t: ^testing.T) {
+	saved := devices
+	devices = make([dynamic]Device, context.temp_allocator)
+	defer {
+		for d in devices {delete(d.label); delete(d.path); delete(d.dev)}
+		devices = saved
+	}
+	root :: "/tmp/ame-fm-test-gvfs"
+	_ = os.remove_all(root)
+	defer _ = os.remove_all(root)
+	_ = os.make_directory_all(root + "/mtp:host=Google_Pixel_7_28A1")
+	_ = os.make_directory_all(root + "/smb-share:server=nas,share=x") // not a device
+	gio := `Drive(0): Samsung SSD
+  Type: GProxyDrive (GProxyVolumeMonitorUDisks2)
+Volume(0): Pixel 7
+  Type: GProxyVolume (GProxyVolumeMonitorMTP)
+  ids:
+   unix-device: '/dev/bus/usb/003/010'
+  activation_root=mtp://Google_Pixel_7_28A1/
+Mount(0): Pixel 7 -> mtp://Google_Pixel_7_28A1/
+  Type: GProxyMount (GProxyVolumeMonitorMTP)
+Volume(1): iPhone
+  Type: GProxyVolume (GProxyVolumeMonitorAfc)
+  activation_root=afc://00008110-001A/
+Volume(2): Canon EOS
+  activation_root=gphoto2://Canon_EOS/
+`
+	gvfs_scan(gio, root)
+	testing.expect_value(t, len(devices), 3)
+	if len(devices) == 3 {
+		// connected: named as gio names it, opens the FUSE folder, ejects by URI
+		testing.expect_value(t, devices[0].label, "Pixel 7")
+		testing.expect_value(t, devices[0].path, root + "/mtp:host=Google_Pixel_7_28A1")
+		testing.expect_value(t, devices[0].dev, "mtp://Google_Pixel_7_28A1/")
+		// plugged in, not connected yet: a click connects them
+		testing.expect_value(t, devices[1].label, "iPhone")
+		testing.expect_value(t, devices[1].path, "")
+		testing.expect_value(t, devices[2].dev, "gphoto2://Canon_EOS/")
+	}
+	testing.expect(t, is_gvfs_uri("afc://x/") && !is_gvfs_uri("smb://x/") && !is_gvfs_uri("/dev/sdb1"))
+}

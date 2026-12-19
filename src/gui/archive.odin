@@ -177,9 +177,12 @@ reap_jobs :: proc() -> bool {
 				if is_storage_view() do cleanup_open() // measure again
 				toastf("「%s」を片付けました", j.label)
 			case .Mount:
-				if !ok do toastf("「%s」を%sできませんでした", j.label, "取り出し" if j.dest == "eject" else "マウント")
+				phone := is_gvfs_uri(j.src)
+				if !ok && phone && j.dest != "eject" do toastf("「%s」に接続できません。ロックを解除し、USB の用途を「ファイル転送」に（iPhone は「信頼」を選択）してください", j.label)
+				else if !ok do toastf("「%s」を%sできませんでした", j.label, "取り出し" if j.dest == "eject" else "マウント")
 				else if j.dest == "eject" do toastf("「%s」を取り外せます", j.label)
 				refresh_devices()
+				if ok && j.dest != "eject" do for d in devices do if d.label == j.label && d.path != "" {go_to(d.path); break} // open what was just connected
 			case .Thumb:
 				thumb_done(j, ok)
 			case .Compress, .Convert:

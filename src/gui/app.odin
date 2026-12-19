@@ -2317,6 +2317,7 @@ main :: proc() {
 			dirty = true
 		}
 		if rules_tick() do dirty = true
+		if devices_tick() do dirty = true
 		if project_tick() {
 			dirty = true
 			// folders' languages arrive from the worker: re-sort / re-filter by them
@@ -2368,7 +2369,7 @@ main :: proc() {
 		// and seek bar (4 fps) — lyrics scrolling and video drive their own frames
 		tick := 250 if mu.full else 80
 		if music_playing() && !mu.paused && (timeout < 0 || timeout > tick) do timeout = tick
-		for deadline in ([]i64{refresh_at, other_refresh_at, rules_deadline(), project_deadline()}) {
+		for deadline in ([]i64{refresh_at, other_refresh_at, rules_deadline(), project_deadline(), devices_deadline()}) {
 			if deadline == 0 do continue
 			d := int(max(deadline - ticks_ms(), 0))
 			timeout = d if timeout < 0 else min(timeout, d)
@@ -2378,6 +2379,7 @@ main :: proc() {
 		if app.split do append(&dirs, app.other.cwd)
 		for r in rules do append(&dirs, r.dir)
 		project_watch_dirs(&dirs) // project badges follow edits, downloads and new files live
+		devices_watch_dirs(&dirs) // phones and drives show up when plugged in
 		watch_set(dirs[:])
 		if len(jobs) > 0 do update_progress()
 		alive, redraw, timed_out := plat_wait(timeout, watch_fds())
@@ -2391,6 +2393,7 @@ main :: proc() {
 			if app.split && d == app.other.cwd do other_refresh_at = ticks_ms() + 150
 			rule_dir_changed(d)
 			project_changed(d)
+			devices_changed(d)
 		}
 		if (reap_jobs() || reap_ops()) && app.dialog == .None do reload()
 		// timeout = toast expired or retrying a busy buffer
