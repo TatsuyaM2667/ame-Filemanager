@@ -1,6 +1,6 @@
 pkgbase = ame-filemanager-git
 	pkgdesc = Translucent GNOME Files-style file manager in pure Odin (Wayland): sunburst storage map, language badges, Filee-style conversion
-	pkgver = r0
+	pkgver = r53.9557f79
 	pkgrel = 1
 	url = https://github.com/TatsuyaM2667/ame-Filemanager
 	arch = x86_64
@@ -24,6 +24,9 @@ pkgbase = ame-filemanager-git
 	optdepends = git: Git status dots
 	optdepends = sshfs: SFTP locations
 	optdepends = udisks2: mounting USB drives
+	optdepends = gvfs-mtp: Android phones
+	optdepends = gvfs-afc: iPhone / iPad
+	optdepends = gvfs-gphoto2: cameras
 	optdepends = flatpak: Flatpak apps on the storage page
 	optdepends = pandoc: document conversion
 	optdepends = libreoffice-fresh: office → PDF
