@@ -62,6 +62,7 @@ foreign wlc {
 	wl_keyboard_interface:   wl_interface
 	wl_registry_interface:   wl_interface
 	wl_callback_interface:   wl_interface
+	wl_region_interface:     wl_interface
 	wl_data_device_manager_interface: wl_interface
 	wl_data_device_interface: wl_interface
 	wl_data_source_interface: wl_interface
@@ -201,6 +202,7 @@ W :: struct {
 	frame_cb:                                     Proxy, // pending wl_surface.frame callback
 	frame_cb_ms:                                  i64,
 	suspended:                                    bool, // hidden (minimized, covered, other workspace)
+	opaque_w, opaque_h:                           i32, // the opaque region last sent (0 = none)
 	// buffers
 	pool:                                         Proxy,
 	pool_fd:                                      posix.FD,
@@ -1078,6 +1080,19 @@ plat_present :: proc(b: ^Shm_Buf) {
 	if frac && (w.vp_w != w.width || w.vp_h != w.height) { // the viewport maps our buffer onto the logical size
 		wl_proxy_marshal_flags(w.viewport, 2, nil, 1, 0, w.width, w.height)
 		w.vp_w, w.vp_h = w.width, w.height
+	}
+	// a fully opaque window (opacity 1): the compositor can skip blending what is behind it
+	ow, oh: i32
+	if BG.a == 255 do ow, oh = w.width, w.height
+	if ow != w.opaque_w || oh != w.opaque_h {
+		rg: Proxy
+		if ow > 0 {
+			rg = wl_proxy_marshal_flags(w.compositor, 1, &wl_region_interface, ver(w.compositor), 0, rawptr(nil))
+			wl_proxy_marshal_flags(rg, 1, nil, ver(rg), 0, i32(0), i32(0), ow, oh) // add
+		}
+		wl_proxy_marshal_flags(s, 4, nil, ver(s), 0, rg) // set_opaque_region (nil = none)
+		if rg != nil do wl_proxy_marshal_flags(rg, 0, nil, ver(rg), 1) // destroy (WL_MARSHAL_FLAG_DESTROY)
+		w.opaque_w, w.opaque_h = ow, oh
 	}
 	wl_proxy_marshal_flags(s, 1, nil, ver(s), 0, b.proxy, i32(0), i32(0))
 	if ver(s) >= 4 do wl_proxy_marshal_flags(s, 9, nil, ver(s), 0, i32(0), i32(0), w.buf_w, w.buf_h)

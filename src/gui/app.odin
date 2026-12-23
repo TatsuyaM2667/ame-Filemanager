@@ -14,6 +14,7 @@ import "core:strconv"
 import "core:strings"
 import "core:sync"
 import "core:sys/posix"
+import "core:time"
 import "core:unicode/utf8"
 import gf "../core"
 
@@ -253,6 +254,24 @@ anim_k :: proc() -> f32 {return cfg.anim if cfg.anim > 0 else 1000}
 ease_out :: proc(x: f32) -> f32 {
 	x := clamp(x, 0, 1)
 	return 1 - (1 - x) * (1 - x) * (1 - x)
+}
+
+// GF_STATS=1: once a second (when anything happened) frames drawn, loop wake-ups and the
+// average time spent drawing a frame, on stderr. For checking that idle means idle.
+stats: struct {
+	on:                     bool,
+	frames, wakeups:        int,
+	draw_us, since:         i64,
+}
+
+stats_tick :: proc() {
+	stats.wakeups += 1
+	now := ticks_ms()
+	if now - stats.since < 1000 do return
+	if stats.wakeups > 1 || stats.frames > 0 {
+		fmt.eprintfln("stats: %d frames, %d wake-ups, %.2f ms/frame", stats.frames, stats.wakeups, f64(stats.draw_us) / 1000 / f64(max(stats.frames, 1)))
+	}
+	stats.frames, stats.wakeups, stats.draw_us, stats.since = 0, 0, 0, now
 }
 
 // A redraw wanted at a time (progress, spinners): one wake-up then, instead of every frame.
@@ -2382,6 +2401,7 @@ main :: proc() {
 
 
 	dirty, urgent, starved := true, false, false
+	stats.on = os.get_env("GF_STATS", context.temp_allocator) == "1"
 	when ODIN_OS == .Linux {
 		// let the kernel batch our timer wake-ups with others' (up to 2 ms late; input isn't timed)
 		c_prctl(PR_SET_TIMERSLACK, 2_000_000)
@@ -2428,6 +2448,7 @@ main :: proc() {
 				app.S = plat_scale()
 				cv = Canvas{buf.px, bw, bh, bw, {0, 0, bw, bh}}
 				redraw_at = 0 // this frame is the one asked for
+				t0 := time.tick_now() if stats.on else {}
 				frame()
 				app.pressed, app.released, app.wheel = false, false, 0
 				if len(app.pending) > 0 {
@@ -2435,6 +2456,10 @@ main :: proc() {
 					frame()
 				}
 				plat_present(buf)
+				if stats.on {
+					stats.frames += 1
+					stats.draw_us += i64(time.duration_microseconds(time.tick_since(t0)))
+				}
 				dirty, urgent = false, false
 				if app.animating do dirty = true // next frame comes with the frame callback
 				if dump_path != "" && (!app.animating || frame_no > 60) { // dump the settled frame (or give up waiting)
@@ -2443,6 +2468,7 @@ main :: proc() {
 				}
 			}
 		}
+		if stats.on do stats_tick()
 		want := (app.edit_focus != .None && active_edit() != nil) || term_focused()
 		plat_text_input(want, app.ime_rect)
 		free_all(context.temp_allocator)
