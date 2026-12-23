@@ -2,6 +2,7 @@ package main
 
 // Software renderer into a premultiplied ARGB8888 buffer (the Wayland shm surface).
 
+import "base:runtime"
 import "core:math"
 
 Color :: [4]u8 // r, g, b, a (straight alpha)
@@ -221,7 +222,50 @@ encode_rune :: proc(buf: []u8, r: rune) -> int {
 // Adwaita-style file icons, drawn procedurally (no icon theme / SVG loader needed)
 
 // tint: 0 = Adwaita blue, else the tag's 0xRRGGBB (the folder itself takes the color)
+// Folder and page icons are several anti-aliased shapes each, and a folder view shows
+// hundreds: each look and size is drawn once into a bitmap, then only copied.
+@(private = "file")
+Icon_Key :: struct {
+	folder, lang: bool,
+	kind:         Kind,
+	emblem:       rune,
+	tint:         u32,
+	s:            i32,
+}
+@(private = "file") icon_bitmaps: map[Icon_Key][]u32
+
+icon_bitmaps_clear :: proc() {
+	for _, img in icon_bitmaps do delete(img, runtime.heap_allocator())
+	clear(&icon_bitmaps)
+}
+
+// Draws the icon from its bitmap (false: too small / big to be worth one, draw it directly).
+@(private = "file")
+cached_icon :: proc(x, y: f32, key: Icon_Key) -> bool {
+	if key.s < 8 || key.s > 256 do return false
+	img, ok := icon_bitmaps[key]
+	if !ok {
+		if len(icon_bitmaps) >= 96 do icon_bitmaps_clear() // zoom animations pass through many sizes
+		// the heap, whatever context.allocator is: the cache outlives any one caller
+		if icon_bitmaps == nil do icon_bitmaps = make(map[Icon_Key][]u32, runtime.heap_allocator())
+		img = make([]u32, int(key.s) * int(key.s), runtime.heap_allocator())
+		saved_cv, saved_alpha := cv, draw_alpha
+		cv = Canvas{px = raw_data(img), w = key.s, h = key.s, stride = key.s, clip = {0, 0, key.s, key.s}}
+		draw_alpha = 255
+		if key.folder do folder_shapes(0, 0, f32(key.s), key.emblem, key.tint)
+		else do page_shapes(0, 0, f32(key.s), key.kind, key.lang)
+		cv, draw_alpha = saved_cv, saved_alpha
+		icon_bitmaps[key] = img
+	}
+	blit_image(x, y, img, int(key.s), int(key.s))
+	return true
+}
+
 folder_icon :: proc(x, y, s: f32, emblem: rune = 0, tint: u32 = 0) {
+	if !cached_icon(x, y, {folder = true, emblem = emblem, tint = tint, s = i32(math.round(s))}) do folder_shapes(x, y, s, emblem, tint)
+}
+
+folder_shapes :: proc(x, y, s: f32, emblem: rune, tint: u32) {
 	base: u32 = 0x62a0ea if tint == 0 else tint
 	shade :: proc(c: u32, f: f32, a: u8 = 255) -> Color {
 		return {u8(f32((c >> 16) & 255) * f), u8(f32((c >> 8) & 255) * f), u8(f32(c & 255) * f), a}
@@ -269,17 +313,25 @@ KIND_GLYPH := [Kind]rune {
 
 // name (optional) picks a programming-language logo by extension / file name.
 file_icon :: proc(x, y, s: f32, kind: Kind, name := "") {
+	l: Lang
+	is_lang := false
+	if name != "" do l, is_lang = lang_of(name)
+	key := Icon_Key{lang = is_lang, kind = .Generic if is_lang else kind, s = i32(math.round(s))}
+	if !cached_icon(x, y, key) do page_shapes(x, y, s, key.kind, is_lang)
+	if is_lang {
+		// small (list rows) gets a bigger share of the page so the logo stays readable
+		page := Rect{x + 0.18 * s, y + 0.06 * s, 0.64 * s, 0.86 * s}
+		draw_lang({page.x, page.y + page.h * 0.25, page.w, page.h * 0.65}, l, (0.42 if s >= 32 else 0.5) * s)
+	}
+}
+
+// The page; with its kind's mark unless a logo goes on it.
+page_shapes :: proc(x, y, s: f32, kind: Kind, lang: bool) {
 	page := Rect{x + 0.18 * s, y + 0.06 * s, 0.64 * s, 0.86 * s}
 	rrect(page, 0.06 * s, hex(0xf6f5f4, 240))
 	rrect({page.x + page.w - 0.2 * s, page.y, 0.2 * s, 0.2 * s}, 0.04 * s, hex(0xc0bfbc))
 	band := Rect{page.x, page.y + page.h * 0.52, page.w, page.h * 0.3}
-	if name != "" {
-		if l, ok := lang_of(name); ok {
-			// small (list rows) gets a bigger share of the page so the logo stays readable
-			draw_lang({page.x, page.y + page.h * 0.25, page.w, page.h * 0.65}, l, (0.42 if s >= 32 else 0.5) * s)
-			return
-		}
-	}
+	if lang do return
 	if s >= 32 {
 		glyph_center(band, KIND_GLYPH[kind], i32(0.26 * s), hex(KIND_COLOR[kind]))
 	} else {
@@ -397,7 +449,7 @@ blit_image :: proc(x, y: f32, img: []u32, w, h: int) {
 			}
 			if draw_alpha != 255 {
 				t: u32
-				for sh8 := u32(0); sh8 < 32; sh8 += 8 do t |= ((((s >> sh8) & 255) * draw_alpha + 127) / 255) << sh8
+				for sh8 := u32(0); sh8 < 32; sh8 += 8 do t |= div255(((s >> sh8) & 255) * draw_alpha) << sh8
 				s = t
 				sa = s >> 24
 			}

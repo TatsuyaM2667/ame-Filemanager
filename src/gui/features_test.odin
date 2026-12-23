@@ -449,3 +449,36 @@ test_pointer_moves :: proc(t: ^testing.T) {
 	app.held = true
 	testing.expect(t, pointer_matters(200, 200)) // dragging follows the pointer
 }
+
+@(test)
+test_icon_bitmaps :: proc(t: ^testing.T) {
+	saved_cv, saved_alpha := cv, draw_alpha
+	defer {cv = saved_cv; draw_alpha = saved_alpha; icon_bitmaps_clear()}
+	draw_alpha = 255
+	N :: 64
+	a := make([]u32, N * N, context.temp_allocator)
+	b := make([]u32, N * N, context.temp_allocator)
+	worst: i32
+	for round in 0 ..< 3 {
+		for &p in a do p = 0
+		for &p in b do p = 0
+		cv = Canvas{px = raw_data(a), w = N, h = N, stride = N, clip = {0, 0, N, N}}
+		switch round {
+		case 0: folder_icon(4, 4, 48, 0, 0xe01b24)
+		case 1: file_icon(4, 4, 48, .Video)
+		case 2: file_icon(4, 4, 20, .Code)
+		}
+		cv = Canvas{px = raw_data(b), w = N, h = N, stride = N, clip = {0, 0, N, N}}
+		switch round {
+		case 0: folder_shapes(4, 4, 48, 0, 0xe01b24)
+		case 1: page_shapes(4, 4, 48, .Video, false)
+		case 2: page_shapes(4, 4, 20, .Code, false)
+		}
+		for i in 0 ..< N * N do for k in u32(0) ..< 4 {
+			d := abs(i32((a[i] >> (k * 8)) & 0xff) - i32((b[i] >> (k * 8)) & 0xff))
+			if d > 2 && worst <= 2 do testing.expectf(t, false, "round %d at (%d,%d) ch %d: %08x vs %08x", round, i % N, i / N, k, a[i], b[i])
+			worst = max(worst, d)
+		}
+	}
+	testing.expectf(t, worst <= 2, "cached icon differs by %d", worst)
+}

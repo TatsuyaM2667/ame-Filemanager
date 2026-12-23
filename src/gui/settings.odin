@@ -232,6 +232,7 @@ mix_rgb :: proc(a, b: u32, t: f32) -> u32 {
 }
 
 apply_theme :: proc() {
+	icon_bitmaps_clear() // the corner radius is drawn into them
 	tint_base = 0 if cfg.light else 0xff
 	BG = hex(cfg.bg, u8(cfg.opacity * 255))
 	FG = hex(cfg.fg)
