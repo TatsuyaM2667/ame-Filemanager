@@ -2458,8 +2458,12 @@ main :: proc() {
 		if git_poll() do dirty = true
 		if music_poll() do dirty = true
 		if app.walking {
-			if step_walk() do refilter()
-			dirty = true
+			// draw when results came in or the walk ended; the spinner books its own frames
+			if step_walk() {
+				refilter()
+				dirty = true
+			}
+			if !app.walking do dirty = true
 		}
 		// clicks/keys draw at once; hover/scroll wait for the compositor's frame callback
 		if dirty && (urgent || plat_can_draw()) {
