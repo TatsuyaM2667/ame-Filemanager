@@ -93,8 +93,23 @@ so it idles at **0% CPU and about 20–35 MB of RAM** (most of it is the window'
   xdg-desktop-portal) open Ame-FileManager with an 開く / 保存 bar — file type filters, the name to
   save as, overwrite check. `install.sh` sets it up; one file needs root (it prints the command).
   Firefox: set `widget.use-xdg-desktop-portal.file-picker` to `1` in about:config.
+- **Archives open like folders**: double-click to browse inside without extracting; extract just
+  the selected items, or open one file (only that file is taken out).
+- **Name conflicts ask**: replace (the old item goes to the trash), skip, merge folders, or rename,
+  with "apply to all". Copies into the same folder still get a "(コピー)" name.
+- **Terminal panel** (F4) that follows the current folder; `cd` in it moves the view too. Its header
+  reopens it in ame-Terminal (or your configured terminal).
+- **Rename in your editor** (Ctrl+Shift+R): edit the list of names in `$EDITOR`.
+- **"Show in folder"** from Firefox, Chromium, VS Code… opens Ame-FileManager with the file selected
+  (org.freedesktop.FileManager1).
+- **Command palette** (Ctrl+Shift+P), **vim-style keys** (j/k/h/l, gg, G, /, yy, dd, p) and
+  **type-to-jump** (switchable with type-to-search in the settings).
+- **Settings file** (Ctrl+, opens `~/.config/ame-filemanager/config.ame`, ame-shell's syntax): colors,
+  light / dark, corner radius, animation speed, key bindings and your own commands in the right-click
+  menu. Applied on save; `follow-ame-shell on` takes ame-shell's colors.
+- **Sharp at 125% / 150%** (Wayland fractional scaling).
 - **Smooth animations** (scrolling, folder-entry cascade, menus, dialogs, toasts) that only draw
-  while something moves.
+  while something moves, and nothing while the window is hidden.
 
 ## Install
 
@@ -169,6 +184,12 @@ Background opacity: `GF_OPACITY=0.85 ame-filemanager` (default 0.7).
 | Tab (in the path bar)      | Complete the folder name                    |
 | Ctrl+H                     | Show hidden files                           |
 | Ctrl+A, F5, Ctrl+Q         | Select all, Reload, Quit                    |
+| Ctrl+Shift+P               | Command palette                             |
+| F4                         | Terminal panel                              |
+| Ctrl+Shift+R               | Rename in $EDITOR                           |
+| Ctrl+,                     | Open the settings file                      |
+
+Rebind keys in the settings file: `keys { copy Ctrl+Insert }` (`none` unbinds); the palette lists the names.
 
 ## Security
 
@@ -200,11 +221,14 @@ src/gui/     Odin GUI: Wayland client (wl.odin), renderer (draw.odin), fonts (fo
              drag & drop (dnd.odin), language / framework icons (lang.odin), open with
              (apps.odin), content search (content.odin), SFTP (net.odin), storage page
              (storage.odin, sunburst.odin), packages (pkgs.odin), smaller extras (features.odin),
-             file chooser for other apps (portal.odin D-Bus service, chooser.odin window mode)
+             file chooser and "show in folder" for other apps (portal.odin D-Bus service,
+             chooser.odin window mode), settings (settings.odin), keys and palette (keys.odin),
+             custom actions (actions.odin), terminal panel (term.odin), archives as folders
+             (arc.odin), rename in $EDITOR (bulk.odin)
 assets/icons ~80 logo SVGs compiled into the binary (sources and licenses: SOURCES.md)
 src/cli/     gf-cli, a small Zig 0.13 command-line tool on top of the core (optional)
 tests/       Odin core tests (trash, copy / move errors); GUI tests live next to the code
-             (src/gui/archive_test.odin); ./test.sh runs everything
+             (src/gui/*_test.odin); ./test.sh runs everything
 ```
 
 ## License

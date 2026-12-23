@@ -509,7 +509,7 @@ cover_or_placeholder :: proc(r: Rect, radius: f32) {
 			art.w, art.h, art.key = w, h, m
 			blit_image(r.x, r.y, art.px, w, h)
 		}
-		rrect(r, radius, hex(0xffffff, 30), px(1))
+		rrect(r, radius, tint(30), px(1))
 		return
 	}
 	rrect(r, radius, mix(with_alpha(ACCENT, 210), hex(0xcba6f7), 0.5 + 0.5 * f32(math.sin(app.now * 0.8))))
@@ -523,7 +523,7 @@ eq_badge :: proc(x, y, s: f32) {
 	for i in 0 ..< 3 {
 		h := s * 0.25
 		if playing do h = s * (0.25 + 0.5 * (0.5 + 0.5 * math.sin(app.now * (7 + f32(i) * 2.3) + f32(i) * 1.9)))
-		rrect({x + s * (0.15 + f32(i) * 0.27), y + s * 0.85 - h, s * 0.18, h}, s * 0.06, hex(0x060913))
+		rrect({x + s * (0.15 + f32(i) * 0.27), y + s * 0.85 - h, s * 0.18, h}, s * 0.06, ON_ACCENT)
 	}
 }
 
@@ -585,7 +585,7 @@ draw_player :: proc(r: Rect) {
 	text(tx, r.y + px(58), ellipsize(sub, fs(12), info_w), fs(12), DIM)
 	// the cover/title area opens Now Playing
 	open_r := Rect{cr.x, cr.y, tx + info_w - cr.x, cs}
-	if active && hovering(open_r) do rrect({open_r.x - px(4), open_r.y - px(4), open_r.w + px(8), open_r.h + px(8)}, px(10), hex(0xffffff, 10))
+	if active && hovering(open_r) do rrect({open_r.x - px(4), open_r.y - px(4), open_r.w + px(8), open_r.h + px(8)}, px(10), tint(10))
 	if active && clicked(open_r) {
 		mu.full, mu.full_t0 = true, now_s()
 	}
@@ -595,7 +595,7 @@ draw_player :: proc(r: Rect) {
 	pb := Rect{cx - px(20), cy - px(20), px(40), px(40)}
 	playing := music_playing() && !mu.paused
 	rrect(pb, px(20), with_alpha(ACCENT, 255 if hovering(pb) else 225))
-	glyph_center({pb.x + (0 if playing else px(2)), pb.y, pb.w, pb.h}, I_PAUSE if playing else I_PLAY, fs(15), hex(0x060913))
+	glyph_center({pb.x + (0 if playing else px(2)), pb.y, pb.w, pb.h}, I_PAUSE if playing else I_PLAY, fs(15), ON_ACCENT)
 	if clicked(pb) {
 		if active do music_toggle()
 		else do music_play_folder(0)
@@ -642,7 +642,7 @@ equalizer :: proc(x, base_y: f32, bars: int, w, max_h: f32, playing: bool) {
 @(private = "file")
 seek_bar :: proc(bar: Rect, dur: f64, knob: f32) {
 	pos := music_pos()
-	rrect(bar, bar.h / 2, hex(0xffffff, 30))
+	rrect(bar, bar.h / 2, tint(30))
 	if dur > 0 {
 		f := f32(clamp(pos / dur, 0, 1))
 		rrect({bar.x, bar.y, bar.w * f, bar.h}, bar.h / 2, ACCENT)
@@ -678,7 +678,7 @@ draw_now_playing :: proc(area: Rect) {
 	}
 
 	// sheet grabber + close
-	rrect({r.x + r.w / 2 - px(19), r.y + px(8), px(38), px(5)}, px(3), hex(0xffffff, 90))
+	rrect({r.x + r.w / 2 - px(19), r.y + px(8), px(38), px(5)}, px(3), tint(90))
 	if icon_button({r.x + px(14), r.y + px(14), px(36), px(36)}, I_CHEVRON_DOWN_BIG) do mu.full = false
 
 	wide := r.w > px(820)
@@ -690,7 +690,7 @@ draw_now_playing :: proc(area: Rect) {
 	// panel (lyrics / queue) slides the art into a thumbnail on narrow windows
 	open_target: f32 = 1 if mu.panel_open && !wide else 0
 	if d := open_target - mu.panel_k; abs(d) > 0.002 {
-		mu.panel_k += d * (1 - math.exp(-app.dt * 10))
+		mu.panel_k += d * (1 - math.exp(-app.dt * 10 * anim_k()))
 		app.animating = true
 	} else do mu.panel_k = open_target
 	k := ease_out(mu.panel_k)
@@ -704,7 +704,7 @@ draw_now_playing :: proc(area: Rect) {
 	// art (or music video), big ↔ thumbnail
 	target: f32 = 1 if music_playing() && !mu.paused else 0.86
 	if d := target - mu.art_scale; abs(d) > 0.002 {
-		mu.art_scale += d * (1 - math.exp(-app.dt * 9))
+		mu.art_scale += d * (1 - math.exp(-app.dt * 9 * anim_k()))
 		app.animating = true
 	} else do mu.art_scale = target
 	video_sync()
@@ -757,10 +757,10 @@ draw_now_playing :: proc(area: Rect) {
 	hit := Rect{bar.x, bar.y - px(10), bar.w, bar.h + px(20)}
 	hov := hovering(hit)
 	if hov do bar = {bar.x, bar.y - px(1.5), bar.w, px(8)}
-	rrect(bar, bar.h / 2, hex(0xffffff, 55))
+	rrect(bar, bar.h / 2, tint(55))
 	if dur > 0 {
 		f := f32(clamp(pos / dur, 0, 1))
-		rrect({bar.x, bar.y, max(bar.w * f, bar.h), bar.h}, bar.h / 2, hex(0xffffff, 225))
+		rrect({bar.x, bar.y, max(bar.w * f, bar.h), bar.h}, bar.h / 2, tint(225))
 		if hov do rrect({bar.x + bar.w * f - px(7), bar.y + bar.h / 2 - px(7), px(14), px(14)}, px(7), FG)
 		if clicked(hit) do music_seek(f64((app.mx - bar.x) / bar.w) * dur)
 	}
@@ -775,7 +775,7 @@ draw_now_playing :: proc(area: Rect) {
 	ccx := L.x + L.w / 2
 	glyph_btn :: proc(c: [2]f32, rad: f32, icon: rune, size: i32) -> bool {
 		r := Rect{c.x - rad, c.y - rad, 2 * rad, 2 * rad}
-		if hovering(r) do rrect(r, rad, hex(0xffffff, app.held ? 40 : 22))
+		if hovering(r) do rrect(r, rad, tint(app.held ? 40 : 22))
 		glyph_center(r, icon, size, FG)
 		return clicked(r)
 	}
@@ -791,8 +791,8 @@ draw_now_playing :: proc(area: Rect) {
 	pill :: proc(c: [2]f32, icon: rune, on: bool, enabled := true, badge := "") -> bool {
 		r := Rect{c.x - px(22), c.y - px(17), px(44), px(34)}
 		hot(r)
-		if on do rrect(r, px(10), hex(0xffffff, 50))
-		else if enabled && hovering(r) do rrect(r, px(10), hex(0xffffff, 20))
+		if on do rrect(r, px(10), tint(50))
+		else if enabled && hovering(r) do rrect(r, px(10), tint(20))
 		glyph_center(r, icon, fs(16), FG if on else with_alpha(FG, 150 if enabled else 60))
 		if badge != "" do text(r.x + r.w - px(12), r.y + px(13), badge, fs(9), FG, true)
 		return enabled && clicked(r)
@@ -845,16 +845,16 @@ draw_queue :: proc(qr: Rect) {
 		if ry + row_h >= rows.y {
 			rr := Rect{rows.x, ry, rows.w, row_h - px(4)}
 			cur := k == mu.pos
-			if cur do rrect(rr, px(10), hex(0xffffff, 34))
-			else if hovering(rr) do rrect(rr, px(10), hex(0xffffff, 16))
+			if cur do rrect(rr, px(10), tint(34))
+			else if hovering(rr) do rrect(rr, px(10), tint(16))
 			path := mu.list[mu.order[k]]
 			// album art from the thumbnail cache when there is one
 			ar := Rect{rr.x + px(10), rr.y + px(5), rr.h - px(10), rr.h - px(10)}
 			if th := thumb_get(path, 0, .Audio); th != nil {
 				blit_scaled(ar, th.px, th.w, th.h)
-				rrect(ar, px(5), hex(0xffffff, 30), px(1))
+				rrect(ar, px(5), tint(30), px(1))
 			} else {
-				rrect(ar, px(6), hex(0xffffff, 28))
+				rrect(ar, px(6), tint(28))
 				glyph_center(ar, I_MUSIC, fs(13), with_alpha(FG, 160))
 			}
 			if cur do eq_badge(ar.x + ar.w - px(14), ar.y + ar.h - px(14), px(14))

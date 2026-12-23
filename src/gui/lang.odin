@@ -579,7 +579,7 @@ project_badge :: proc(x, y, s: f32, dir: string) {
 	b := s * 0.46
 	r := Rect{x + s - b * 0.92, y + s - b * 0.98, b, b}
 	rrect({r.x, r.y + s * 0.02, r.w, r.h}, b * 0.28, hex(0x000000, 60))
-	rrect(r, b * 0.28, hex(0xffffff, 245))
+	rrect(r, b * 0.28, tint(245))
 	draw_lang(r, l, b * 0.72)
 }
 
@@ -592,7 +592,7 @@ project_chip :: proc(x, cy: f32, dir: string) {
 	tw := f32(text_width(l.label, size, true))
 	gw := px(16)
 	r := Rect{x, cy - h / 2, tw + gw + px(12), h}
-	rrect(r, h / 2, hex(0xffffff, 235))
+	rrect(r, h / 2, tint(235))
 	draw_icon({r.x + px(4), r.y, px(14), h}, l.icon, px(12))
 	text(r.x + px(6) + gw, baseline(r, size), l.label, size, hex(icon_color(l.icon)), true)
 }

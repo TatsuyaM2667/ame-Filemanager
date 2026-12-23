@@ -169,7 +169,7 @@ draw_chooser_bar :: proc(r: Rect) {
 		label := fmt.tprintf("%s ▾", f.name)
 		fw := min(f32(text_width(label, fs(12))) + px(24), px(220))
 		fr := Rect{cancel.x - fw - px(12), y + px(4), fw, px(28)}
-		rrect(fr, px(14), hex(0xffffff, 22))
+		rrect(fr, px(14), tint(22))
 		text(fr.x + px(12), baseline(fr, fs(12)), ellipsize(label, fs(12), fw - px(16)), fs(12), FG)
 		if clicked(fr) {
 			chooser.filter = (chooser.filter + 1) % len(chooser.filters)

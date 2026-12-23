@@ -6,16 +6,22 @@ package main
 // the normal window in chooser mode (`--choose`, chooser.odin), reads the chosen paths from
 // its output and answers. libdbus is opened at runtime only in this mode, so it is no
 // build dependency.
+//
+// The same service also answers org.freedesktop.FileManager1 (ShowFolders / ShowItems),
+// so "フォルダーで表示" in Firefox, VS Code, Chromium… opens ame with the file selected.
 
 import "core:c"
 import "core:dynlib"
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
+import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
 
 PORTAL_NAME :: "org.freedesktop.impl.portal.desktop.amefm"
 PORTAL_IFACE :: "org.freedesktop.impl.portal.FileChooser"
+FM1_NAME :: "org.freedesktop.FileManager1"
 
 @(private = "file") DBusError :: struct {_: [8]u64} // name, message, flags, padding
 @(private = "file") DBusIter :: struct {_: [16]u64} // opaque, 80 bytes on 64-bit; some room
@@ -236,6 +242,84 @@ chooser_argv :: proc(r: Chooser_Request) -> [dynamic]string {
 	return argv
 }
 
+// The URIs of ShowFolders / ShowItems (as uris, s startup_id) as local paths.
+@(private = "file")
+read_uris :: proc(msg: rawptr) -> [dynamic]string {
+	out := make([dynamic]string, context.temp_allocator)
+	it: DBusIter
+	if !db.iter_init(msg, &it) || db.iter_type(&it) != T_ARRAY do return out
+	arr: DBusIter
+	db.iter_recurse(&it, &arr)
+	for db.iter_type(&arr) == T_STRING {
+		if p := uri_path(iter_string(&arr)); p != "" do append(&out, p)
+		db.iter_next(&arr)
+	}
+	return out
+}
+
+// "file:///a%20b" → "/a b" ("" for other schemes); plain absolute paths pass through.
+uri_path :: proc(uri: string) -> string {
+	if strings.has_prefix(uri, "/") do return uri
+	if !strings.has_prefix(uri, "file://") do return ""
+	p := uri[7:]
+	if i := strings.index_byte(p, '/'); i > 0 do p = p[i:] // file://host/path
+	else if i < 0 do return ""
+	b := strings.builder_make(context.temp_allocator)
+	for i := 0; i < len(p); i += 1 {
+		if p[i] == '%' && i + 2 < len(p) {
+			if v, ok := strconv.parse_uint(p[i + 1:i + 3], 16); ok {
+				strings.write_byte(&b, u8(v))
+				i += 2
+				continue
+			}
+		}
+		strings.write_byte(&b, p[i])
+	}
+	return strings.to_string(b)
+}
+
+// Groups the items by folder: one window per folder, with its items selected
+// (ShowFolders: the folders themselves are opened).
+fm1_windows :: proc(paths: []string, folders: bool) -> [dynamic][dynamic]string {
+	out := make([dynamic][dynamic]string, context.temp_allocator)
+	outer: for p in paths {
+		if folders {
+			w := make([dynamic]string, context.temp_allocator)
+			append(&w, p)
+			append(&out, w)
+			continue
+		}
+		dir := filepath.dir(p)
+		for &w in out do if filepath.dir(w[0]) == dir {
+			append(&w, p)
+			continue outer
+		}
+		w := make([dynamic]string, context.temp_allocator)
+		append(&w, p)
+		append(&out, w)
+	}
+	return out
+}
+
+// Starts a window (detached: a double fork, so no zombies are left to reap).
+@(private = "file")
+launch_window :: proc(args: []string) {
+	exe, _ := os.get_executable_path(context.temp_allocator)
+	cargs := make([dynamic]cstring, context.temp_allocator)
+	append(&cargs, strings.clone_to_cstring(exe, context.temp_allocator))
+	for a in args do append(&cargs, strings.clone_to_cstring(a, context.temp_allocator))
+	append(&cargs, nil)
+	pid := posix.fork()
+	if pid == 0 {
+		if posix.fork() == 0 {
+			posix.setsid()
+			posix.execv(cargs[0], raw_data(cargs))
+		}
+		posix._exit(0)
+	}
+	if pid > 0 do posix.waitpid(pid, nil, {})
+}
+
 // ---------------------------------------------------------------------------
 // Replying
 
@@ -288,11 +372,17 @@ portal_main :: proc() -> int {
 	db.error_init(&err)
 	conn := db.bus_get(0, &err) // DBUS_BUS_SESSION
 	if conn == nil || db.error_is_set(&err) do return 1
-	if db.request_name(conn, PORTAL_NAME, 4, &err) != 1 do return 1 // DO_NOT_QUEUE; 1 = primary owner
+	// DO_NOT_QUEUE; 1 = primary owner. Either name is enough to be useful.
+	got_portal := db.request_name(conn, PORTAL_NAME, 4, &err) == 1
+	db.error_init(&err)
+	got_fm1 := db.request_name(conn, FM1_NAME, 4, &err) == 1
+	if !got_portal && !got_fm1 do return 1
+	bus_fd: c.int = -1
+	db.get_unix_fd(conn, &bus_fd)
 	pending := make([dynamic]Pending)
 	idle_since := ticks_ms()
 	for {
-		db.read_write(conn, 100)
+		db.read_write(conn, 0) // what has arrived; sends what is queued
 		for msg := db.pop_message(conn); msg != nil; msg = db.pop_message(conn) {
 			defer db.msg_unref(msg)
 			if db.msg_type(msg) != 1 do continue // method calls only
@@ -317,6 +407,10 @@ portal_main :: proc() -> int {
 				if pid < 0 {posix.close(fds[0]); reply(conn, msg, 2, nil); continue}
 				posix.fcntl(fds[0], .SETFL, posix.fcntl(fds[0], .GETFL) | posix.O_NONBLOCK)
 				append(&pending, Pending{db.msg_ref(msg), strings.clone(handle), pid, fds[0], make([dynamic]u8)})
+			case iface == FM1_NAME && (member == "ShowFolders" || member == "ShowItems" || member == "ShowItemProperties"):
+				for w in fm1_windows(read_uris(msg)[:], member == "ShowFolders") do launch_window(w[:])
+				if r := db.new_return(msg); r != nil {db.send(conn, r, nil); db.msg_unref(r)}
+				idle_since = ticks_ms()
 			case iface == PORTAL_IFACE && member == "SaveFiles":
 				reply(conn, msg, 2, nil) // several files into one folder: not offered
 			case iface == "org.freedesktop.impl.portal.Request" && member == "Close":
@@ -357,5 +451,13 @@ portal_main :: proc() -> int {
 		}
 		free_all(context.temp_allocator)
 		if len(pending) == 0 && ticks_ms() - idle_since > 10 * 60 * 1000 do return 0 // D-Bus starts us again
+		db.flush(conn)
+		// sleep until the bus or a chooser window has something (no polling while idle)
+		pfds := make([dynamic]posix.pollfd, context.temp_allocator)
+		append(&pfds, posix.pollfd{fd = posix.FD(bus_fd), events = {.IN}})
+		for p in pending do append(&pfds, posix.pollfd{fd = p.out, events = {.IN}})
+		// a chooser's own children may keep its pipe open after it exits: look again each second
+		wait := 1000 if len(pending) > 0 else int(max(10 * 60 * 1000 - (ticks_ms() - idle_since), 0)) + 10
+		posix.poll(raw_data(pfds), posix.nfds_t(len(pfds)), c.int(wait))
 	}
 }

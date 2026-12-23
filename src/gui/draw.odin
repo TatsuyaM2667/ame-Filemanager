@@ -19,6 +19,7 @@ Canvas :: struct {
 
 cv: Canvas
 draw_alpha: u32 = 255 // global opacity for fade animations
+radius_k: f32 = 1 // corner radius multiplier (config.ame theme.radius)
 
 hex :: proc(v: u32, a: u8 = 255) -> Color {
 	return {u8(v >> 16), u8(v >> 8), u8(v), a}
@@ -83,7 +84,8 @@ fill :: proc(r: Rect, c: Color) {
 // Anti-aliased rounded rectangle; ring > 0 draws only a border of that width.
 rrect :: proc(r: Rect, rad: f32, c: Color, ring: f32 = 0) {
 	if r.w <= 0 || r.h <= 0 do return
-	rad := min(rad, r.w / 2, r.h / 2)
+	// circles and pills stay round; other corners follow the theme's radius
+	rad := min(rad, r.w / 2, r.h / 2) if rad >= min(r.w, r.h) / 2 - 0.5 else min(rad * radius_k, r.w / 2, r.h / 2)
 	x0 := max(i32(math.floor(r.x)), cv.clip[0])
 	y0 := max(i32(math.floor(r.y)), cv.clip[1])
 	x1 := min(i32(math.ceil(r.x + r.w)), cv.clip[2])

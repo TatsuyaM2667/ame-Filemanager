@@ -58,6 +58,9 @@ package() {
     install -Dm644 packaging/portal/amefm.portal "$pkgdir/usr/share/xdg-desktop-portal/portals/amefm.portal"
     sed 's|@BIN@|/usr/bin/ame-filemanager|' packaging/portal/org.freedesktop.impl.portal.desktop.amefm.service \
         | install -Dm644 /dev/stdin "$pkgdir/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.amefm.service"
+    # "show in folder" (org.freedesktop.FileManager1); its own file name so it never clashes with another file manager's
+    sed 's|@BIN@|/usr/bin/ame-filemanager|' packaging/portal/org.freedesktop.FileManager1.service \
+        | install -Dm644 /dev/stdin "$pkgdir/usr/share/dbus-1/services/ame-filemanager.FileManager1.service"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     install -Dm644 assets/icons/SOURCES.md "$pkgdir/usr/share/licenses/$pkgname/ICONS.md"
 }

@@ -81,8 +81,23 @@
   xdg-desktop-portal を使うアプリから Ame-FileManager が開き、下のバーで選んで「開く」「保存」。
   種類の絞り込み、保存名の入力、上書き確認つき。`install.sh` が設定します（1 ファイルだけ root が必要で、
   そのコマンドを表示します）。Firefox は about:config で `widget.use-xdg-desktop-portal.file-picker` を `1` に。
+- **圧縮ファイルをフォルダーとして開く**: ダブルクリックで中を見て回れます（展開しません）。
+  一部だけ選んで「ここに展開」、ファイルを開くとそれだけ取り出して開きます。
+- **名前がぶつかった時に確認**: 置き換え（元のものはゴミ箱へ）・スキップ・フォルダー統合・名前を変える、
+  と「以降すべてに適用」。同じフォルダーへのコピーは今まで通り「(コピー)」を付けます。
+- **端末パネル**（F4）: 下に開く端末が今のフォルダーに付いてきます。端末で `cd` すると表示も移動します。
+  ヘッダーから ame-Terminal（または設定した端末）で開き直せます。
+- **エディターでまとめて名前変更**（Ctrl+Shift+R）: 名前の一覧を `$EDITOR` で書き換えると、そのとおりに変わります。
+- **「フォルダーで表示」に対応**: Firefox・Chromium・VS Code などの「フォルダーで表示」で Ame-FileManager が開き、
+  そのファイルが選ばれた状態になります（org.freedesktop.FileManager1）。
+- **コマンドパレット**（Ctrl+Shift+P）、**Vim 風のキー**（j/k/h/l, gg, G, /, yy, dd, p）、**頭文字ジャンプ**
+  （打った文字で始まるファイルへ移動。設定で検索と切り替え）。
+- **設定ファイル**（Ctrl+, で開く `~/.config/ame-filemanager/config.ame`、ame-shell と同じ書き方）: 色・ライト/ダーク・
+  角の丸み・アニメーションの速さ・キー割り当て・右クリックメニューに足す自分のコマンド。保存するとすぐ反映され、
+  `follow-ame-shell on` で ame-shell の色に合わせます。
+- **125%・150% の画面でもくっきり**（Wayland の分数スケーリング）。
 - **なめらかなアニメーション**（スクロール、フォルダーを開いた時の連続表示、メニュー、ダイアログ、通知）。
-  動いている間だけ描画するので軽いままです。
+  動いている間だけ描画し、窓が隠れている間は描きません。
 
 ## インストール
 
@@ -157,6 +172,12 @@ libwayland、libxkbcommon、FreeType、bsdtar。フォントは Adwaita Sans・N
 | Tab（パスバー） | フォルダー名を補完 |
 | Ctrl+H | 隠しファイルの表示 |
 | Ctrl+A、F5、Ctrl+Q | すべて選択、再読み込み、終了 |
+| Ctrl+Shift+P | コマンドパレット |
+| F4 | 端末パネル |
+| Ctrl+Shift+R | エディターでまとめて名前変更 |
+| Ctrl+, | 設定ファイルを開く |
+
+キーは設定ファイルの `keys { copy Ctrl+Insert }` のように変えられます（`none` で無効）。名前はパレットに出ます。
 
 ## 安全性
 
@@ -185,11 +206,13 @@ src/gui/     Odin の GUI: Wayland クライアント (wl.odin)、描画 (draw.o
              ドラッグ＆ドロップ (dnd.odin)、言語・フレームワークのアイコン (lang.odin)、
              アプリから開く (apps.odin)、中身検索 (content.odin)、SFTP (net.odin)、
              ストレージ (storage.odin・sunburst.odin)、パッケージ (pkgs.odin)、小さな便利機能 (features.odin)、
-             ほかのアプリのファイル選択 (portal.odin = D-Bus サービス、chooser.odin = 選択モード)
+             ほかのアプリのファイル選択と「フォルダーで表示」(portal.odin = D-Bus サービス、chooser.odin = 選択モード)、
+             設定 (settings.odin)、キー・パレット (keys.odin)、自分のコマンド (actions.odin)、
+             端末パネル (term.odin)、圧縮ファイルの中 (arc.odin)、エディターでの名前変更 (bulk.odin)
 assets/icons 実行ファイルに埋め込むロゴの SVG 約 80 個（出典とライセンス: SOURCES.md）
 src/cli/     gf-cli: コアを使う小さな Zig 0.13 製コマンド（任意）
 tests/       コアのテスト（ゴミ箱、コピー・移動のエラー）。GUI のテストはコードの隣
-             (src/gui/archive_test.odin)。./test.sh で全テストを実行
+             (src/gui/*_test.odin)。./test.sh で全テストを実行
 ```
 
 ## ライセンス

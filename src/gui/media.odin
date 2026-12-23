@@ -270,7 +270,7 @@ draw_lyrics :: proc(r: Rect) {
 	line_h := px(58)
 	target := f32(max(cur, 0))
 	if d := target - md.lyric_y; abs(d) > 0.001 {
-		md.lyric_y += d * (1 - math.exp(-app.dt * 7))
+		md.lyric_y += d * (1 - math.exp(-app.dt * 7 * anim_k()))
 		app.animating = true
 	} else do md.lyric_y = target
 	set_clip(r)
@@ -291,7 +291,7 @@ draw_lyrics :: proc(r: Rect) {
 		a *= clamp(edge, 0, 1)
 		txt := ln.text if ln.text != "" else "• • •"
 		lr := Rect{r.x, y - line_h / 2, r.w, line_h}
-		if hovering(lr) && !is_cur do rrect(lr, px(10), hex(0xffffff, 14))
+		if hovering(lr) && !is_cur do rrect(lr, px(10), tint(14))
 		text(lr.x + px(12), baseline(lr, size), ellipsize(txt, size, lr.w - px(24), true), size, with_alpha(FG, u8(a * 255)), true)
 		if clicked(lr) do music_seek(ln.t) // jump to that line
 	}

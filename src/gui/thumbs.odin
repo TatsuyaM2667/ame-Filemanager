@@ -148,8 +148,8 @@ draw_thumb :: proc(x, y, s: f32, t: ^Thumb, kind: Kind) {
 	r := Rect{x + (s - w) / 2, y + (s - h) / 2, w, h}
 	rrect({r.x, r.y + px(2), r.w, r.h}, px(4), hex(0x000000, 60))
 	blit_scaled(r, t.px, t.w, t.h)
-	rrect(r, px(3), hex(0xffffff, 40), px(1))
-	if kind == .Video && s >= 40 do glyph_center({r.x + px(4), r.y + r.h - px(22), px(18), px(18)}, 0xf04b, fs(11), hex(0xffffff, 230))
+	rrect(r, px(3), tint(40), px(1))
+	if kind == .Video && s >= 40 do glyph_center({r.x + px(4), r.y + r.h - px(22), px(18), px(18)}, 0xf04b, fs(11), tint(230))
 	if kind == .Audio && s >= 40 {
 		// album art: a little note badge so it still reads as a song
 		b := Rect{r.x + r.w - px(18), r.y + r.h - px(18), px(16), px(16)}

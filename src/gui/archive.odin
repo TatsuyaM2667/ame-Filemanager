@@ -20,7 +20,7 @@ SINGLE_EXTS :: [][2]string{{".gz", "gzip"}, {".z", "gzip"}, {".xz", "xz"}, {".lz
 
 Job_Kind :: enum {
 	Extract, Decompress, Compress, Convert, Mount, Thumb,
-	Net_Mount, Uninstall, Cleanup,
+	Net_Mount, Uninstall, Cleanup, Arc_Extract,
 }
 
 Job :: struct {
@@ -31,6 +31,7 @@ Job :: struct {
 	src:   string, // Convert: source name (for the progress ring)
 	prog_path, log_path: string, // ffmpeg -progress output and log (real progress)
 	duration_us:         i64, // 0 = not known yet, -1 = none (e.g. images)
+	prog_off:            i64, // how much of the progress file has been read
 	frac:                f32,
 }
 
@@ -59,8 +60,10 @@ archive_kind :: proc(name: string) -> (stem: string, tool: string, ok: bool) {
 }
 
 spawned: [dynamic]posix.pid_t // children of spawn(), reaped by reap_jobs
+spawned_fds: [dynamic]posix.FD // their pidfds (Linux; -1 elsewhere): readable when the child exits
 
-// Starts a process; returns its pid (0 on failure). The pidfd is closed: we reap with waitpid.
+// Starts a process; returns its pid (0 on failure). Its pidfd is polled so the main loop
+// wakes when it exits (no periodic waitpid); reap_jobs reaps it with waitpid.
 spawn :: proc(cmd: []string, dir := "", stderr_path := "") -> posix.pid_t {
 	desc := os.Process_Desc{command = cmd, working_dir = dir}
 	if stderr_path != "" {
@@ -72,9 +75,14 @@ spawn :: proc(cmd: []string, dir := "", stderr_path := "") -> posix.pid_t {
 	p, err := os.process_start(desc)
 	if err != nil do return 0
 	append(&spawned, posix.pid_t(p.pid))
+	fd := posix.FD(-1)
 	when ODIN_OS == .Linux { // os.process_start opened a pidfd
-		if p.handle != 0 && p.handle != ~uintptr(0) do posix.close(posix.FD(p.handle))
+		if p.handle != 0 && p.handle != ~uintptr(0) {
+			fd = posix.FD(p.handle)
+			posix.fcntl(fd, .SETFD, posix.FD_CLOEXEC)
+		}
 	}
+	append(&spawned_fds, fd)
 	return posix.pid_t(p.pid)
 }
 
@@ -154,7 +162,9 @@ reap_jobs :: proc() -> bool {
 		status: c.int
 		pid := posix.waitpid(spawned[k], &status, {.NOHANG})
 		if pid == 0 do continue // still running
+		if spawned_fds[k] >= 0 do posix.close(spawned_fds[k])
 		unordered_remove(&spawned, k)
+		unordered_remove(&spawned_fds, k)
 		if pid < 0 do continue // already reaped by whoever waited for it (viewer audio, video)
 		if music_child_exited(pid) do continue
 		for j, i in jobs {
@@ -185,6 +195,8 @@ reap_jobs :: proc() -> bool {
 				if ok && j.dest != "eject" do for d in devices do if d.label == j.label && d.path != "" {go_to(d.path); break} // open what was just connected
 			case .Thumb:
 				thumb_done(j, ok)
+			case .Arc_Extract:
+				arc_extract_done(j, ok)
 			case .Compress, .Convert:
 				// the output name was new (unique_dest), so a failed run's leftover is ours to remove
 				if !ok && j.kind == .Convert do os.remove(j.dest)
@@ -200,6 +212,11 @@ reap_jobs :: proc() -> bool {
 	return done
 }
 
+
+// The children's pidfds, for the main loop's poll.
+child_fds :: proc(out: ^[dynamic]posix.FD) {
+	for fd in spawned_fds do if fd >= 0 do append(out, fd)
+}
 
 visible_jobs :: proc() -> bool {
 	for j in jobs do if j.kind != .Thumb do return true

@@ -158,7 +158,7 @@ draw_menu :: proc() {
 		it := app.menu_items[idx[k]]
 		target := f32(1) if (k == hover && it.ok) || k == chosen else 0
 		if d := target - grow[k]; abs(d) > 0.01 {
-			grow[k] += d * (1 - math.exp(-app.dt * 20))
+			grow[k] += d * (1 - math.exp(-app.dt * 20 * anim_k()))
 			app.animating = true
 		} else do grow[k] = target
 		g := grow[k]
@@ -171,12 +171,12 @@ draw_menu :: proc() {
 		if it.on do base = mix(base, with_alpha(ACCENT, 245), 0.32) // current choice
 		col := mix(base, hot, g)
 		ring_seg(cx, cy, r0, ro, mid - step / 2 + gap, mid + step / 2 - gap, col)
-		fg := mix(FG if it.ok else with_alpha(FG, 80), hex(0x060913), g)
+		fg := mix(FG if it.ok else with_alpha(FG, 80), ON_ACCENT, g)
 		lr := (r0 + ro) / 2
 		lx, ly := cx + math.cos(mid) * lr, cy + math.sin(mid) * lr
 		if it.logo != "" {
 			s := px(22 + 3 * g)
-			rrect({lx - s / 2 - px(3), ly - px(10) - s / 2 - px(3), s + px(6), s + px(6)}, px(6), hex(0xffffff, 235))
+			rrect({lx - s / 2 - px(3), ly - px(10) - s / 2 - px(3), s + px(6), s + px(6)}, px(6), tint(235))
 			draw_icon({lx - s / 2, ly - px(10) - s / 2, s, s}, it.logo, s)
 		} else if !draw_app_icon(it.image, lx, ly - px(10), px(24 + 3 * g)) {
 			glyph_center({lx - px(14), ly - px(22), px(28), px(24)}, act_icon(it.act), fs(15 + 2 * g), fg)

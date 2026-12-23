@@ -285,7 +285,7 @@ draw_sunburst :: proc(r: Rect) -> f32 {
 
 	hit: Hit
 	trail: [SB_RINGS]string
-	ring_seg(cx, cy, g.r0 + g.rw * SB_RINGS, R + px(3), -math.PI / 2, 3 * math.PI / 2, hex(0xffffff, 10))
+	ring_seg(cx, cy, g.r0 + g.rw * SB_RINGS, R + px(3), -math.PI / 2, 3 * math.PI / 2, tint(10))
 	if size_sum > 0 do ring(top[:], size_sum, 0, 0, -math.PI / 2, -math.PI / 2 + 2 * math.PI * p, &g, &hit, &trail)
 
 	// center: the root, or what the pointer is on
@@ -306,7 +306,13 @@ draw_sunburst :: proc(r: Rect) -> f32 {
 		l3 := "↑ クリックで上へ"
 		text(cx - f32(text_width(l3, fs(10))) / 2, cy + px(30), l3, fs(10), DIM)
 	}
-	if hit.node != nil || in_center do app.animating = true // keep hover highlight in step with the pointer
+	// pointer moves redraw by themselves; one more frame only when the hovered part changes
+	@(static) prev_hit: rawptr
+	@(static) prev_center: bool
+	if rawptr(hit.node) != prev_hit || in_center != prev_center {
+		prev_hit, prev_center = rawptr(hit.node), in_center
+		app.animating = true
+	}
 
 	// clicks: a folder → dive in; the center → up (not above home). Applied after drawing:
 	// switching roots can free this scan's nodes, which the legend below still reads.

@@ -108,7 +108,7 @@ draw_storage :: proc(b: Rect) {
 		cx := x + f32(i % cols) * (cw + px(12))
 		cy := y + f32(i / cols) * px(86)
 		card := Rect{cx, cy, cw, px(76)}
-		rrect(card, px(12), hex(0xffffff, 14))
+		rrect(card, px(12), tint(14))
 		used := d.total - d.free
 		frac := f32(f64(used) / f64(d.total))
 		label := "ホーム" if d.mount == app.home else (d.mount if d.mount != "/" else "システム（/）")
@@ -117,7 +117,7 @@ draw_storage :: proc(b: Rect) {
 		iw := f32(text_width(info, fs(12)))
 		text(card.x + card.w - px(16) - iw, card.y + px(26), info, fs(12), DIM)
 		bar := Rect{card.x + px(16), card.y + px(44), card.w - px(32), px(12)}
-		rrect(bar, px(6), hex(0xffffff, 22))
+		rrect(bar, px(6), tint(22))
 		rrect({bar.x, bar.y, max(bar.h, bar.w * frac), bar.h}, px(6), DANGER if frac > 0.9 else ACCENT)
 		pct := fmt.tprintf("%d%%", int(frac * 100 + 0.5))
 		text(bar.x, bar.y + px(28), pct, fs(11), DIM)
@@ -185,8 +185,8 @@ draw_storage :: proc(b: Rect) {
 	tlabel := "すべて表示中" if st.all_pkgs else "自分で入れたもの"
 	tw := f32(text_width(tlabel, fs(12), true)) + px(24)
 	tog := Rect{x + w - tw, y - px(30), tw, px(26)}
-	rrect(tog, tog.h / 2, ACCENT if !st.all_pkgs else hex(0xffffff, 26))
-	text(tog.x + px(12), baseline(tog, fs(12)), tlabel, fs(12), hex(0x060913) if !st.all_pkgs else FG, true)
+	rrect(tog, tog.h / 2, ACCENT if !st.all_pkgs else tint(26))
+	text(tog.x + px(12), baseline(tog, fs(12)), tlabel, fs(12), ON_ACCENT if !st.all_pkgs else FG, true)
 	if clicked(tog) do st.all_pkgs = !st.all_pkgs
 	if pk.scanned && len(pk.list) == 0 {
 		text(x, y + px(20), "対応しているパッケージマネージャーが見つかりません", fs(13), DIM)
@@ -203,14 +203,14 @@ draw_storage :: proc(b: Rect) {
 		// the app's own icon (launcher icon), or a package glyph for libraries and tools
 		ic := Rect{row.x + px(10), row.y + (row.h - px(36)) / 2, px(36), px(36)}
 		if !draw_app_icon(p.icon, ic.x + ic.w / 2, ic.y + ic.h / 2, px(32)) {
-			rrect(ic, px(9), hex(0xffffff, 16))
+			rrect(ic, px(9), tint(16))
 			glyph_center(ic, 0xf1b2, fs(15), DIM) // cube
 		}
 		name_w := text(row.x + px(56), row.y + px(19), ellipsize(p.name, fs(14), w * 0.35, true), fs(14), FG, true)
 		ver_w := text(row.x + px(64) + name_w, row.y + px(19), ellipsize(p.version, fs(11), px(120)), fs(11), DIM)
 		mname := PKG_MANAGER_NAMES[p.manager]
 		badge := Rect{row.x + px(72) + name_w + ver_w, row.y + px(7), f32(text_width(mname, fs(9), true)) + px(12), px(16)}
-		rrect(badge, px(8), hex(0xffffff, 22))
+		rrect(badge, px(8), tint(22))
 		text(badge.x + px(6), baseline(badge, fs(9)), mname, fs(9), DIM, true)
 		text(row.x + px(56), row.y + px(36), ellipsize(p.desc, fs(12), w - px(250)), fs(12), DIM)
 		sz := "—" if p.size < 0 else format_size(p.size)

@@ -86,7 +86,8 @@ Glyph :: struct {
 
 // chain[0] = regular, chain[1] = bold; each: UI font, CJK fallback, icon font
 @(private = "file") lib: FT_Library
-@(private = "file") chain: [2][3]FT_Face
+@(private = "file") chain: [3][3]FT_Face // [2] = monospace (terminal panel), opened on first use
+@(private = "file") mono_tried: bool
 @(private = "file") face_size: map[FT_Face]i32
 @(private = "file") cache: map[u64]Glyph
 
@@ -197,8 +198,18 @@ set_size :: proc(face: FT_Face, size: i32) {
 	}
 }
 
-get_glyph :: proc(r: rune, size: i32, bold := false) -> Glyph {
-	key := u64(r) | u64(size) << 32 | (u64(1) << 63 if bold else 0)
+// A glyph of the monospace font (terminal panel); falls back to the UI chain per glyph.
+get_glyph_mono :: proc(r: rune, size: i32) -> Glyph {
+	if !mono_tried {
+		mono_tried = true
+		chain[2] = {fc_match("monospace"), chain[0][1], chain[0][2]}
+	}
+	if chain[2][0] == nil do return get_glyph(r, size)
+	return get_glyph(r, size, false, true)
+}
+
+get_glyph :: proc(r: rune, size: i32, bold := false, mono := false) -> Glyph {
+	key := u64(r) | u64(size) << 32 | (u64(1) << 63 if bold else 0) | (u64(1) << 62 if mono else 0)
 	if g, ok := cache[key]; ok do return g
 	if len(cache) >= 8192 { // a long session with many sizes / scripts: start over instead of growing forever
 		for _, old in cache do delete(old.px)
@@ -206,7 +217,7 @@ get_glyph :: proc(r: rune, size: i32, bold := false) -> Glyph {
 	}
 
 	g: Glyph
-	faces := &chain[1 if bold else 0]
+	faces := &chain[2 if mono else (1 if bold else 0)]
 	pick: FT_Face
 	idx: c.uint
 	for f in faces {

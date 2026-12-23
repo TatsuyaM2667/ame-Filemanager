@@ -226,8 +226,22 @@ update_progress :: proc() {
 			}
 		}
 		if j.duration_us <= 0 do continue
-		if data, err := os.read_entire_file_from_path(j.prog_path, context.temp_allocator); err == nil {
-			s := string(data)
+		// ffmpeg keeps appending to the progress file: read only what is new since last time
+		if f, err := os.open(j.prog_path); err == nil {
+			defer os.close(f)
+			os.seek(f, j.prog_off, .Start)
+			data := make([dynamic]u8, context.temp_allocator)
+			buf: [8192]u8
+			for {
+				n, rerr := os.read(f, buf[:])
+				if n <= 0 || rerr != nil do break
+				append(&data, ..buf[:n])
+			}
+			s := string(data[:])
+			nl := strings.last_index_byte(s, '\n')
+			if nl < 0 do continue // no whole line yet
+			j.prog_off += i64(nl + 1)
+			s = s[:nl]
 			if i := strings.last_index(s, "out_time_us="); i >= 0 {
 				rest := s[i + 12:]
 				if e := strings.index_byte(rest, '\n'); e >= 0 do rest = rest[:e]
@@ -396,7 +410,7 @@ draw_donut :: proc() {
 	for i in 0 ..< n {
 		target := f32(1) if i == dn.hover || i == dn.chosen else 0
 		if d := target - dn.grow[i]; abs(d) > 0.01 {
-			dn.grow[i] += d * (1 - math.exp(-app.dt * 20))
+			dn.grow[i] += d * (1 - math.exp(-app.dt * 20 * anim_k()))
 			app.animating = true
 		} else do dn.grow[i] = target
 		g := dn.grow[i]
@@ -414,7 +428,7 @@ draw_donut :: proc() {
 		label := targets[i].label
 		tw := f32(text_width(label, size, true))
 		asc, dsc := font_metrics(size)
-		text(lx - tw / 2, ly + f32(asc - dsc) / 2, label, size, mix(FG, hex(0x060913), g), true)
+		text(lx - tw / 2, ly + f32(asc - dsc) / 2, label, size, mix(FG, ON_ACCENT, g), true)
 	}
 	// center disc
 	ring_seg(cx, cy, 0, r0 - px(6), 0, 2 * math.PI, hex(0x10141f, 250))
@@ -448,15 +462,15 @@ mix :: proc(a, b: Color, t: f32) -> Color {
 progress_ring :: proc(r: Rect, frac: f32, label := true) {
 	cx, cy := r.x + r.w / 2, r.y + r.h / 2
 	rad := max(r.w, r.h) / 2 + px(4)
-	ring_seg(cx, cy, rad - px(3), rad, 0, 2 * math.PI, hex(0xffffff, 30))
-	app.animating = true
+	ring_seg(cx, cy, rad - px(3), rad, 0, 2 * math.PI, tint(30))
+	redraw_in(125 if frac <= 1 else 33) // a percentage needs a few updates a second, the spinning arc more
 	if frac <= 1 {
 		ring_seg(cx, cy, rad - px(3), rad, -math.PI / 2, -math.PI / 2 + max(frac, 0.02) * 2 * math.PI, ACCENT)
 		if !label do return
 		pct := strings.concatenate({itoa_tmp(int(frac * 100)), "%"}, context.temp_allocator)
 		pw := f32(text_width(pct, fs(10), true))
 		rrect({cx - pw / 2 - px(5), r.y + r.h - px(4), pw + px(10), px(16)}, px(8), with_alpha(ACCENT, 230))
-		text(cx - pw / 2, r.y + r.h + px(8), pct, fs(10), hex(0x060913), true)
+		text(cx - pw / 2, r.y + r.h + px(8), pct, fs(10), ON_ACCENT, true)
 		return
 	}
 	a := app.now * 5

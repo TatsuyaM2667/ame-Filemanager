@@ -185,6 +185,9 @@ W :: struct {
 	pointer, keyboard:                            Proxy,
 	cursor_theme:                                 rawptr, // only without wp_cursor_shape (the compositor draws named cursors itself)
 	cs_mgr, cs_dev:                               Proxy,
+	fs_mgr, viewporter, frac, viewport:           Proxy, // fractional scaling (wp_fractional_scale_v1 + wp_viewporter)
+	scale120:                                     u32, // preferred scale ×120 (0 = none sent)
+	vp_w, vp_h:                                   i32, // viewport destination last set
 	cursor_shape:                                 u32, // wp_cursor_shape_device_v1 shape: 1 default, 9 text
 	enter_serial:                                 u32,
 	cursor_surface:                               Proxy,
@@ -197,6 +200,7 @@ W :: struct {
 	redraw:                                       bool, // size/scale/configure changed
 	frame_cb:                                     Proxy, // pending wl_surface.frame callback
 	frame_cb_ms:                                  i64,
+	suspended:                                    bool, // hidden (minimized, covered, other workspace)
 	// buffers
 	pool:                                         Proxy,
 	pool_fd:                                      posix.FD,
@@ -250,6 +254,12 @@ ticks_ms :: proc() -> i64 {
 @(private = "file") xdg_wm_base_iface, xdg_surface_iface, xdg_toplevel_iface, xdg_positioner_iface, xdg_popup_iface: wl_interface
 @(private = "file") ti_mgr_iface, ti_iface: wl_interface
 @(private = "file") cs_mgr_iface, cs_dev_iface: wl_interface
+@(private = "file") fs_mgr_iface, fs_iface, vp_mgr_iface, vp_iface: wl_interface
+@(private = "file") fs_mgr_req: [2]wl_message
+@(private = "file") fs_req: [1]wl_message
+@(private = "file") fs_ev: [1]wl_message
+@(private = "file") vp_mgr_req: [2]wl_message
+@(private = "file") vp_req: [3]wl_message
 @(private = "file") cs_mgr_req: [3]wl_message
 @(private = "file") cs_dev_req: [2]wl_message
 @(private = "file") wm_req: [4]wl_message
@@ -257,7 +267,7 @@ ticks_ms :: proc() -> i64 {
 @(private = "file") xs_req: [5]wl_message
 @(private = "file") xs_ev: [1]wl_message
 @(private = "file") tl_req: [14]wl_message
-@(private = "file") tl_ev: [2]wl_message
+@(private = "file") tl_ev: [4]wl_message
 @(private = "file") tim_req: [2]wl_message
 @(private = "file") ti_req: [8]wl_message
 @(private = "file") ti_ev: [6]wl_message
@@ -285,7 +295,7 @@ init_ifaces :: proc() {
 		"destroy:", "set_parent:?o", "set_title:s", "set_app_id:s", "show_window_menu:ouii", "move:ou", "resize:ouu",
 		"set_max_size:ii", "set_min_size:ii", "set_maximized:", "unset_maximized:", "set_fullscreen:?o", "unset_fullscreen:", "set_minimized:",
 	})
-	msgs(tl_ev[:], {"configure:iia", "close:"})
+	msgs(tl_ev[:], {"configure:iia", "close:", "configure_bounds:ii", "wm_capabilities:a"})
 	msgs(tim_req[:], {"destroy:", "get_text_input:no"})
 	msgs(ti_req[:], {"destroy:", "enable:", "disable:", "set_surrounding_text:sii", "set_text_change_cause:u", "set_content_type:uu", "set_cursor_rectangle:iiii", "commit:"})
 	msgs(ti_ev[:], {"enter:o", "leave:o", "preedit_string:?sii", "commit_string:?s", "delete_surrounding_text:uu", "done:u"})
@@ -300,6 +310,15 @@ init_ifaces :: proc() {
 	msgs(cs_dev_req[:], {"destroy:", "set_shape:uu"})
 	iface(&cs_mgr_iface, "wp_cursor_shape_manager_v1", cs_mgr_req[:], nil)
 	iface(&cs_dev_iface, "wp_cursor_shape_device_v1", cs_dev_req[:], nil)
+	msgs(fs_mgr_req[:], {"destroy:", "get_fractional_scale:no"})
+	msgs(fs_req[:], {"destroy:"})
+	msgs(fs_ev[:], {"preferred_scale:u"})
+	msgs(vp_mgr_req[:], {"destroy:", "get_viewport:no"})
+	msgs(vp_req[:], {"destroy:", "set_source:ffff", "set_destination:ii"})
+	iface(&fs_mgr_iface, "wp_fractional_scale_manager_v1", fs_mgr_req[:], nil)
+	iface(&fs_iface, "wp_fractional_scale_v1", fs_req[:], fs_ev[:])
+	iface(&vp_mgr_iface, "wp_viewporter", vp_mgr_req[:], nil)
+	iface(&vp_iface, "wp_viewport", vp_req[:], nil)
 }
 
 @(private = "file")
@@ -329,7 +348,7 @@ on_registry :: proc "c" (impl, target: rawptr, op: u32, msg: ^wl_message, a: [^]
 		w.seat = bind(name, &wl_seat_interface, min(v, 5))
 		listen(w.seat, on_seat)
 	case "xdg_wm_base":
-		w.wm = bind(name, &xdg_wm_base_iface, 1)
+		w.wm = bind(name, &xdg_wm_base_iface, min(v, 6)) // v6: the "suspended" state (window fully hidden)
 		listen(w.wm, on_wm)
 	case "zwp_text_input_manager_v3":
 		w.ti_mgr = bind(name, &ti_mgr_iface, 1)
@@ -337,6 +356,10 @@ on_registry :: proc "c" (impl, target: rawptr, op: u32, msg: ^wl_message, a: [^]
 		w.cs_mgr = bind(name, &cs_mgr_iface, 1)
 	case "wl_data_device_manager":
 		w.ddm = bind(name, &wl_data_device_manager_interface, min(v, 3))
+	case "wp_fractional_scale_manager_v1":
+		w.fs_mgr = bind(name, &fs_mgr_iface, 1)
+	case "wp_viewporter":
+		w.viewporter = bind(name, &vp_mgr_iface, 1)
 	}
 	return 0
 }
@@ -361,6 +384,12 @@ on_toplevel :: proc "c" (impl, target: rawptr, op: u32, msg: ^wl_message, a: [^]
 	switch op {
 	case 0:
 		if a[0].i > 0 && a[1].i > 0 do w.width, w.height = a[0].i, a[1].i
+		suspended := false
+		if st := a[2].a; st != nil {
+			states := ([^]u32)(st.data)[:st.size / 4]
+			for s in states do if s == 9 do suspended = true // XDG_TOPLEVEL_STATE_SUSPENDED
+		}
+		w.suspended = suspended
 	case 1:
 		w.closed = true
 	}
@@ -372,6 +401,12 @@ on_surface :: proc "c" (impl, target: rawptr, op: u32, msg: ^wl_message, a: [^]w
 	if op == 2 && a[0].i > 0 && a[0].i != w.scale { // preferred_buffer_scale
 		w.scale, w.redraw = a[0].i, true
 	}
+	return 0
+}
+
+@(private = "file")
+on_frac :: proc "c" (impl, target: rawptr, op: u32, msg: ^wl_message, a: [^]wl_argument) -> c.int {
+	if op == 0 && a[0].u > 0 && a[0].u != w.scale120 do w.scale120, w.redraw = a[0].u, true // preferred_scale
 	return 0
 }
 
@@ -389,9 +424,12 @@ on_frame_done :: proc "c" (impl, target: rawptr, op: u32, msg: ^wl_message, a: [
 }
 
 // True when the compositor is ready for a new frame (throttles redraws to the refresh rate).
-// A callback older than 100 ms is treated as lost: some compositors hold it back while
-// a resize (e.g. starting an interactive move) waits for our new-size buffer.
-plat_can_draw :: proc() -> bool {return w.frame_cb == nil || ticks_ms() - w.frame_cb_ms > 100}
+// Hidden windows get no frame callbacks (and may be "suspended"), so nothing is drawn for
+// them; configure events (resizes, moves) still draw at once through the urgent path.
+plat_can_draw :: proc() -> bool {return w.frame_cb == nil && !w.suspended}
+
+// The window is (probably) on screen: callbacks come back, and it isn't suspended.
+plat_visible :: proc() -> bool {return !w.suspended && (w.frame_cb == nil || ticks_ms() - w.frame_cb_ms < 500)}
 
 @(private = "file")
 on_seat :: proc "c" (impl, target: rawptr, op: u32, msg: ^wl_message, a: [^]wl_argument) -> c.int {
@@ -598,6 +636,11 @@ plat_init :: proc(title, app_id: string, width, height: i32) -> bool {
 	listen(w.xsurface, on_xsurface)
 	w.toplevel = wl_proxy_marshal_flags(w.xsurface, 1, &xdg_toplevel_iface, ver(w.xsurface), 0, rawptr(nil))
 	listen(w.toplevel, on_toplevel)
+	if w.fs_mgr != nil && w.viewporter != nil { // 125 % / 150 %: draw at the real pixel size, not 2× scaled down
+		w.frac = wl_proxy_marshal_flags(w.fs_mgr, 1, &fs_iface, 1, 0, rawptr(nil), w.surface)
+		listen(w.frac, on_frac)
+		w.viewport = wl_proxy_marshal_flags(w.viewporter, 1, &vp_iface, 1, 0, rawptr(nil), w.surface)
+	}
 	plat_set_title(title)
 	wl_proxy_marshal_flags(w.toplevel, 3, nil, 1, 0, strings.clone_to_cstring(app_id, context.temp_allocator))
 	wl_proxy_marshal_flags(w.toplevel, 8, nil, 1, 0, i32(360), i32(300)) // min size
@@ -959,10 +1002,17 @@ libc_atoi :: proc(s: cstring) -> int {
 }
 
 plat_set_title :: proc(title: string) {
+	if w.toplevel == nil do return // no window (tests)
 	wl_proxy_marshal_flags(w.toplevel, 2, nil, 1, 0, strings.clone_to_cstring(title, context.temp_allocator))
 }
 
-plat_scale :: proc() -> i32 {return max(w.scale, 1)}
+plat_scale :: proc() -> f32 {
+	if w.viewport != nil && w.scale120 > 0 do return f32(w.scale120) / 120
+	return f32(max(w.scale, 1))
+}
+
+// Buffer pixels for a logical size at a fractional scale (×120), rounded half away from zero.
+frac_px :: proc(logical: i32, scale120: u32) -> i32 {return i32((i64(logical) * i64(scale120) + 60) / 120)}
 
 plat_closed :: proc() -> bool {return w.closed}
 
@@ -1008,8 +1058,12 @@ make_pool :: proc(bw, bh: i32) -> bool {
 
 // Returns a free buffer to draw into (nil if both are still held by the compositor).
 plat_begin :: proc() -> (buf: ^Shm_Buf, bw, bh: i32) {
-	s := max(w.scale, 1)
-	bw, bh = w.width * s, w.height * s
+	if w.viewport != nil && w.scale120 > 0 {
+		bw, bh = frac_px(w.width, w.scale120), frac_px(w.height, w.scale120)
+	} else {
+		s := max(w.scale, 1)
+		bw, bh = w.width * s, w.height * s
+	}
 	if bw != w.buf_w || bh != w.buf_h {
 		if !make_pool(bw, bh) do return nil, 0, 0
 	}
@@ -1019,7 +1073,12 @@ plat_begin :: proc() -> (buf: ^Shm_Buf, bw, bh: i32) {
 
 plat_present :: proc(b: ^Shm_Buf) {
 	s := w.surface
-	if ver(s) >= 3 do wl_proxy_marshal_flags(s, 8, nil, ver(s), 0, max(w.scale, 1))
+	frac := w.viewport != nil && w.scale120 > 0
+	if ver(s) >= 3 do wl_proxy_marshal_flags(s, 8, nil, ver(s), 0, i32(1) if frac else max(w.scale, 1))
+	if frac && (w.vp_w != w.width || w.vp_h != w.height) { // the viewport maps our buffer onto the logical size
+		wl_proxy_marshal_flags(w.viewport, 2, nil, 1, 0, w.width, w.height)
+		w.vp_w, w.vp_h = w.width, w.height
+	}
 	wl_proxy_marshal_flags(s, 1, nil, ver(s), 0, b.proxy, i32(0), i32(0))
 	if ver(s) >= 4 do wl_proxy_marshal_flags(s, 9, nil, ver(s), 0, i32(0), i32(0), w.buf_w, w.buf_h)
 	else do wl_proxy_marshal_flags(s, 2, nil, ver(s), 0, i32(0), i32(0), w.width, w.height)
@@ -1076,8 +1135,8 @@ plat_wait :: proc(timeout_ms: int, extra: []posix.FD = nil) -> (alive, redraw, t
 		dt := int(max(w.repeat_next - ticks_ms(), 0))
 		t = dt if t < 0 else min(t, dt)
 	}
-	// display fd + extra fds (directory watcher, worker wake-up pipe)
-	pfds: [8]posix.pollfd
+	// display fd + extra fds (directory watcher, worker wake-up pipe, children, terminals)
+	pfds: [64]posix.pollfd
 	pfds[0] = {fd = posix.FD(wl_display_get_fd(d)), events = {.IN}}
 	n := 1
 	for fd in extra {

@@ -326,7 +326,7 @@ side_section :: proc(y: ^f32, w: f32, title: string) {
 side_menu_path: string // sidebar row that opened the context menu
 
 draw_sidebar :: proc(w, H: f32) {
-	fill({0, 0, w, H}, hex(0xffffff, 8))
+	fill({0, 0, w, H}, tint(8))
 	fill({w, 0, 1, H}, LINE)
 	hh := app.header_h
 	size := fs(15)

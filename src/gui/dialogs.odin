@@ -110,7 +110,7 @@ draw_props :: proc(W, H: f32) {
 	size_s := fmt.tprintf("%s（%d バイト）", format_size(size), size)
 	if !done {
 		size_s = strings.concatenate({size_s, " 計算中…"}, context.temp_allocator)
-		app.animating = true
+		redraw_in(125)
 	}
 	rows := make([dynamic][2]string, context.temp_allocator)
 	if !multi {
@@ -190,31 +190,40 @@ batch_plan :: proc() -> (olds, news: [dynamic]string, problem: string) {
 batch_apply :: proc() {
 	olds, news, problem := batch_plan()
 	if problem != "" do return
-	// two phases so swaps like a→b, b→a work
+	pairs := make([dynamic][2]string, context.temp_allocator)
+	for o, i in olds do append(&pairs, [2]string{full_path(o), full_path(news[i])})
+	n, ok := rename_pairs(pairs[:])
+	if !ok do return
+	app.dialog = .None
+	app.edit_focus = .None
+	reload()
+	toast_undo(fmt_items(n, "名前変更しました"))
+}
+
+// Renames old→new (absolute paths) in two phases so swaps like a→b, b→a work.
+// All or nothing for the first phase; returns how many got their new name.
+rename_pairs :: proc(pairs: [][2]string) -> (done: int, ok: bool) {
 	tmps := make([dynamic]string, context.temp_allocator)
-	for o, i in olds {
-		t := fmt.tprintf("%s.gf-rename-%d", full_path(o), i)
-		if os.rename(full_path(o), t) != nil {
-			toastf("「%s」の名前を変更できません", o)
-			for t2, k in tmps do os.rename(t2, full_path(olds[k])) // roll back
-			return
+	for pr, i in pairs {
+		t := fmt.tprintf("%s.gf-rename-%d", pr[0], i)
+		if os.rename(pr[0], t) != nil {
+			toastf("「%s」の名前を変更できません", filepath.base(pr[0]))
+			for t2, k in tmps do os.rename(t2, pairs[k][0]) // roll back
+			return 0, false
 		}
 		append(&tmps, t)
 	}
 	undo := make([dynamic][2]string, context.temp_allocator)
 	for t, i in tmps {
-		if os.rename(t, full_path(news[i])) == nil {
-			append(&undo, [2]string{full_path(olds[i]), full_path(news[i])})
-			tags_moved(full_path(olds[i]), full_path(news[i]))
+		if os.rename(t, pairs[i][1]) == nil {
+			append(&undo, pairs[i])
+			tags_moved(pairs[i][0], pairs[i][1])
 		} else {
-			os.rename(t, full_path(olds[i]))
+			os.rename(t, pairs[i][0])
 		}
 	}
-	push_undo(.Rename, undo[:])
-	app.dialog = .None
-	app.edit_focus = .None
-	reload()
-	toast_undo(fmt_items(len(undo), "名前変更しました"))
+	if len(undo) > 0 do push_undo(.Rename, undo[:])
+	return len(undo), true
 }
 
 draw_batch :: proc(W, H: f32) {

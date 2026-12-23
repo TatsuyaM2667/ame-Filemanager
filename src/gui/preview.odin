@@ -578,7 +578,7 @@ draw_video_controls :: proc(a: Rect) {
 	tw := f32(text_width(t, fs(12)))
 	text(bar.x + bar.w - tw - px(12), baseline(bar, fs(12)), t, fs(12), FG)
 	sb := Rect{pb.x + pb.w + px(10), bar.y + bar.h / 2 - px(2), bar.w - pb.w - tw - px(40), px(4)}
-	rrect(sb, px(2), hex(0xffffff, 60))
+	rrect(sb, px(2), tint(60))
 	if pv.dur > 0 {
 		f := f32(clamp(pos / pv.dur, 0, 1))
 		rrect({sb.x, sb.y, sb.w * f, sb.h}, px(2), ACCENT)

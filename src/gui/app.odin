@@ -13,22 +13,25 @@ import "core:slice"
 import "core:strconv"
 import "core:strings"
 import "core:sync"
+import "core:sys/posix"
 import "core:unicode/utf8"
 import gf "../core"
 
 // ---------------------------------------------------------------------------
 // Theme (matches the ame-shell terminal: #060913 @ 0.7, #cdd6f4 text, #89b4fa accent)
 
+// Set from config.ame by apply_theme (settings.odin); these are the dark defaults.
 BG: Color
-FG :: Color{0xcd, 0xd6, 0xf4, 255}
-DIM :: Color{0xcd, 0xd6, 0xf4, 150}
-ACCENT :: Color{0x89, 0xb4, 0xfa, 255}
-HOVER :: Color{0xff, 0xff, 0xff, 16}
-ACTIVE :: Color{0xff, 0xff, 0xff, 30}
-LINE :: Color{0xff, 0xff, 0xff, 22}
-SEL :: Color{0x89, 0xb4, 0xfa, 70}
-POP_BG :: Color{0x14, 0x18, 0x24, 250}
-DANGER :: Color{0xf3, 0x8b, 0xa8, 255}
+FG := Color{0xcd, 0xd6, 0xf4, 255}
+DIM := Color{0xcd, 0xd6, 0xf4, 150}
+ACCENT := Color{0x89, 0xb4, 0xfa, 255}
+HOVER := Color{0xff, 0xff, 0xff, 16}
+ACTIVE := Color{0xff, 0xff, 0xff, 30}
+LINE := Color{0xff, 0xff, 0xff, 22}
+SEL := Color{0x89, 0xb4, 0xfa, 70}
+POP_BG := Color{0x14, 0x18, 0x24, 250}
+DANGER := Color{0xf3, 0x8b, 0xa8, 255}
+ON_ACCENT := Color{0x06, 0x09, 0x13, 255} // text on accent-colored buttons
 
 // Font Awesome codepoints in Symbols Nerd Font
 I_BACK :: 0xf053
@@ -83,6 +86,7 @@ Act :: enum {
 	Sort_Menu, Sort_By, Sort_Dir, Dirs_First, Group_Menu, Group_By, New_File, Select_Pattern,
 	Open_Menu, Open_With_Menu, Open_With, Folder_Sizes, Compare, Connect,
 	Lang_Filter_Menu, Lang_Filter,
+	Palette, Term_Panel, Bulk_Rename, Settings, Type_Mode, Custom_Action, Arc_Extract,
 }
 
 Pending :: struct {
@@ -93,7 +97,7 @@ Pending :: struct {
 
 Dialog :: enum {
 	None, Rename, Mkdir, Compress, Confirm_Delete, Confirm_Empty_Trash, Props, Batch_Rename, Tag_Edit, Tag_Pick,
-	New_File, Select_Pattern, Connect, Uninstall, Cleanup, Overwrite,
+	New_File, Select_Pattern, Connect, Uninstall, Cleanup, Overwrite, Palette, Conflict,
 }
 
 Focus :: enum {
@@ -243,14 +247,35 @@ toastf :: proc(format: string, args: ..any) {
 
 now_s :: proc() -> f32 {return f32(ticks_ms()) / 1000}
 
+// Speed factor for eased motion; "no animation" jumps straight to the target.
+anim_k :: proc() -> f32 {return cfg.anim if cfg.anim > 0 else 1000}
+
 ease_out :: proc(x: f32) -> f32 {
 	x := clamp(x, 0, 1)
 	return 1 - (1 - x) * (1 - x) * (1 - x)
 }
 
+// A redraw wanted at a time (progress, spinners): one wake-up then, instead of every frame.
+redraw_at: i64
+
+redraw_in :: proc(ms: i64) {
+	t := ticks_ms() + ms
+	if redraw_at == 0 || t < redraw_at do redraw_at = t
+}
+
+when ODIN_OS == .Linux {
+	foreign import libc_prctl "system:c"
+	@(default_calling_convention = "c")
+	foreign libc_prctl {
+		@(link_name = "prctl") c_prctl :: proc(option: i32, #c_vararg args: ..any) -> i32 ---
+	}
+	PR_SET_TIMERSLACK :: 29
+}
+
 // Eased 0..1 progress of an animation that started at t0; keeps frames coming until done.
 progress :: proc(t0, dur: f32) -> f32 {
-	p := (app.now - t0) / dur
+	if cfg.anim <= 0 do return 1 // animations off
+	p := (app.now - t0) * cfg.anim / dur
 	if p < 1 do app.animating = true
 	return ease_out(p)
 }
@@ -315,6 +340,11 @@ load :: proc(path: string) -> bool {
 		virtual.arena_free_all(&app.listing)
 		stop_walk()
 		return load_tag_view(path)
+	}
+	if is_arc_path(path) {
+		virtual.arena_free_all(&app.listing)
+		stop_walk()
+		return load_arc_view(path)
 	}
 	infos, err := os.read_all_directory_by_path(path, context.temp_allocator)
 	if err != nil {
@@ -400,7 +430,10 @@ Nav :: enum {
 
 go_to :: proc(path: string, mode := Nav.Push, select_name := "") -> bool {
 	p := path
-	if !strings.has_prefix(p, "tag:") && p != RECENT && p != STORAGE {
+	if is_arc_path(p) {
+		c, _ := filepath.clean(p[len(ARC_PREFIX):], context.temp_allocator)
+		p = strings.concatenate({ARC_PREFIX, c}, context.temp_allocator)
+	} else if !strings.has_prefix(p, "tag:") && p != RECENT && p != STORAGE {
 		if !filepath.is_abs(p) do p, _ = filepath.join({app.cwd, p}, context.temp_allocator)
 		p, _ = filepath.clean(p, context.temp_allocator)
 	}
@@ -630,8 +663,16 @@ open_entry :: proc(vi: int) {
 		go_to(p)
 		return
 	}
+	if in_archive() { // a file inside an archive: extract just it, then open
+		arc_open_file(vi)
+		return
+	}
 	if chooser_active() { // picking a file for another app: opening it means choosing it
 		chooser_open(vi)
+		return
+	}
+	if arc_openable(e.name) { // archives open like folders
+		go_to(strings.concatenate({ARC_PREFIX, p}, context.temp_allocator))
 		return
 	}
 	if is_audio(e) {
@@ -646,7 +687,7 @@ open_entry :: proc(vi: int) {
 
 open_terminal :: proc() {
 	terms := [?]string {
-		os.get_env("TERMINAL", context.temp_allocator), "ame-terminal", "ghostty", "foot", "kgx", "gnome-terminal",
+		cfg.terminal, os.get_env("TERMINAL", context.temp_allocator), "ame-terminal", "ghostty", "foot", "kgx", "gnome-terminal",
 		"konsole", "alacritty", "kitty", "wezterm", "xfce4-terminal", "xterm", // the usual ones on Arch and FreeBSD
 	}
 	for t in terms {
@@ -675,6 +716,8 @@ dialog_ok :: proc() {
 	case .Uninstall:      uninstall_ok()
 	case .Cleanup:        cleanup_ok()
 	case .Overwrite:      chooser_overwrite_ok()
+	case .Palette:        palette_key(K_RETURN)
+	case .Conflict:       conflict_answer(.Rename if conflict_renaming() else .Replace)
 	case .Select_Pattern: select_pattern_ok()
 	case .Rename:
 		vi := app.dialog_target
@@ -773,6 +816,11 @@ begin_mkdir :: proc() {
 run_pending :: proc() {
 	for len(app.pending) > 0 {
 		p := pop_front(&app.pending)
+		// inside an archive only reading works; 取り出す gets things out
+		if in_archive() && p.act in ARC_BLOCKED {
+			toastf("圧縮ファイルの中では使えません（「取り出す」で外に出せます）")
+			continue
+		}
 		switch p.act {
 		case .None:
 		case .Open:
@@ -797,6 +845,7 @@ run_pending :: proc() {
 				}
 			}
 		case .Up:
+			if in_archive() && arc_up() do break
 			if app.cwd != "/" && !in_trash() {
 				from := strings.clone(filepath.base(app.cwd), context.temp_allocator)
 				go_to(filepath.dir(app.cwd), .Push, from)
@@ -822,7 +871,7 @@ run_pending :: proc() {
 		case .Tree_Toggle: if p.i >= 0 && p.i < len(app.entries) do tree_toggle(p.i)
 		case .Main_Menu: open_menu(p.i, true)
 		case .Context:   open_menu(p.i, false)
-		case .Copy:      clip_selection(false)
+		case .Copy:      if len(selection()) > 0 {clip_selection(false)} else {copy_path()} // nothing selected: the folder's path
 		case .Cut:       clip_selection(true)
 		case .Paste:     if !in_trash() && !is_tag_view() do do_paste()
 		case .Rename:    begin_rename()
@@ -853,6 +902,15 @@ run_pending :: proc() {
 		case .Compare:      compare_selected()
 		case .Lang_Filter_Menu: open_lang_filter_menu()
 		case .Lang_Filter:  set_lang_filter(p.i)
+		case .Palette:      open_palette()
+		case .Term_Panel:   term_toggle()
+		case .Bulk_Rename:  bulk_rename()
+		case .Settings:     open_settings()
+		case .Custom_Action: run_action(p.i)
+		case .Arc_Extract:  arc_extract()
+		case .Type_Mode:
+			cfg.type_jump = !cfg.type_jump
+			toastf("文字を打つと: %s（config.ame の input { type-to } で既定を変えられます）", "名前へ移動" if cfg.type_jump else "検索")
 		case .Connect:      begin_connect()
 		case .Group_Menu: open_group_menu()
 		case .Sort_By:
@@ -953,15 +1011,30 @@ run_pending :: proc() {
 open_menu :: proc(vi: int, main_menu: bool) {
 	clear(&app.menu_items)
 	add :: proc(label: string, act: Act, key := "", ok := true) {
-		append(&app.menu_items, Menu_Item{label = label, act = act, key = key, ok = ok})
+		k := key
+		if k != "" && !strings.contains(k, "ドラッグ") do k = command_keys_any(act) // as bound in config.ame
+		append(&app.menu_items, Menu_Item{label = label, act = act, key = k, ok = ok})
 	}
 	sep :: proc() {append(&app.menu_items, Menu_Item{})}
 	n := len(selection())
+	if in_archive() && !main_menu && vi != -2 {
+		if vi >= 0 && n == 1 do add("開く", .Open, "Enter")
+		add("取り出す" if vi >= 0 else "すべて取り出す", .Arc_Extract)
+		if vi >= 0 do add("プレビュー", .Preview, "Space")
+		app.menu_open, app.menu_main = true, false
+		app.prev_menu = false
+		app.menu_pos = {app.mx, app.my}
+		menu_tag_id = -1
+		return
+	}
 	if main_menu {
 		add("新しいフォルダー…", .Mkdir, "Shift+Ctrl+N", !in_trash())
 		add("新しいファイル…", .New_File, "", !in_trash() && !is_tag_view())
 		add("端末で開く", .Terminal, "", !in_trash())
+		add("端末パネル", .Term_Panel, "F4")
 		add("サーバーへ接続…", .Connect)
+		add("コマンドパレット…", .Palette, "Ctrl+Shift+P")
+		add("設定…", .Settings, "Ctrl+Comma")
 		sep()
 		add("アイコン表示", .View_Grid, "Ctrl+2")
 		add("一覧表示", .View_List, "Ctrl+1")
@@ -990,12 +1063,14 @@ open_menu :: proc(vi: int, main_menu: bool) {
 			if !app.entries[s[0]].is_dir && !app.entries[s[1]].is_dir do add("比較", .Compare)
 		}
 		add("圧縮…", .Compress)
+		add_actions(false) // config.ame action "…" { }
 		sep()
 		add("切り取り", .Cut, "Ctrl+X")
 		add("コピー", .Copy, "Ctrl+C")
 		add("パスをコピー", .Copy_Path, "Shift+Ctrl+C")
 		if app.entries[vi].is_dir do add("サイズを計算", .Folder_Sizes)
 		add("名前を変更…" if n == 1 else "まとめて名前を変更…", .Rename, "F2")
+		if n > 1 do add("エディターで名前を変更…", .Bulk_Rename, "Ctrl+Shift+R")
 		if n == 1 && app.entries[vi].is_dir do add("ブックマークに追加", .Bookmark, "Ctrl+D")
 		add("プロパティ", .Props, "Ctrl+I")
 		add("タグ…", .Tag_Pick)
@@ -1023,6 +1098,7 @@ open_menu :: proc(vi: int, main_menu: bool) {
 		add("隠しファイルを隠す" if app.show_hidden else "隠しファイルを表示", .Hidden, "Ctrl+H")
 		add("ブックマークに追加", .Bookmark, "Ctrl+D")
 		if is_music_folder() do add("すべて再生", .Play_All)
+		add_actions(true)
 		sep()
 		if r := rule_for(app.cwd); r != nil do add(fmt.tprintf("自動変換を停止（→ %s）", r.target.label), .Unrule)
 		else do add("自動変換を設定…", .Rule)
@@ -1045,6 +1121,8 @@ open_menu :: proc(vi: int, main_menu: bool) {
 	app.prev_menu = false // restart the opening animation even if a menu was still fading out
 	app.menu_pos = {app.mx, app.my}
 }
+
+ARC_BLOCKED :: bit_set[Act]{.Copy, .Cut, .Paste, .Rename, .Trash, .Delete, .Mkdir, .New_File, .Compress, .Convert, .Terminal, .Props, .Tag_Pick, .Bulk_Rename, .Rule, .Extract, .Bookmark, .Folder_Sizes, .Custom_Action}
 
 // ---------------------------------------------------------------------------
 // Text entry
@@ -1140,7 +1218,8 @@ active_edit :: proc() -> ^Edit {
 	case .Search: return &app.search
 	case .Dialog:
 		#partial switch app.dialog {
-		case .Rename, .Mkdir, .Compress, .Batch_Rename, .Tag_Edit, .New_File, .Select_Pattern, .Connect: return &app.dlg_edit
+		case .Rename, .Mkdir, .Compress, .Batch_Rename, .Tag_Edit, .New_File, .Select_Pattern, .Connect, .Palette: return &app.dlg_edit
+		case .Conflict: return &app.dlg_edit if conflict_renaming() else nil
 		}
 		return nil
 	case .Chooser: return &chooser.name
@@ -1151,7 +1230,7 @@ active_edit :: proc() -> ^Edit {
 
 draw_edit :: proc(e: ^Edit, r: Rect, focused: bool, icon: rune = 0) {
 	if hovering(r) do app.text_cursor = true
-	rrect(r, px(6), hex(0xffffff, 18))
+	rrect(r, px(6), tint(18))
 	if focused do rrect(r, px(6), with_alpha(ACCENT, 210), px(2))
 	size := fs(14)
 	x := r.x + px(10)
@@ -1212,10 +1291,10 @@ icon_button :: proc(r: Rect, icon: rune, active := false, enabled := true) -> bo
 text_button :: proc(r: Rect, label: string, style := 0) -> bool {
 	// style: 0 normal, 1 suggested (accent), 2 destructive
 	h := hovering(r)
-	bg := hex(0xffffff, 26 if h else 16)
+	bg := tint(26 if h else 16)
 	fg := FG
-	if style == 1 {bg = with_alpha(ACCENT, 255 if h else 225); fg = hex(0x060913)}
-	if style == 2 {bg = with_alpha(DANGER, 255 if h else 225); fg = hex(0x060913)}
+	if style == 1 {bg = with_alpha(ACCENT, 255 if h else 225); fg = ON_ACCENT}
+	if style == 2 {bg = with_alpha(DANGER, 255 if h else 225); fg = ON_ACCENT}
 	rrect(r, px(8), bg)
 	size := fs(14)
 	tw := f32(text_width(label, size, true))
@@ -1363,7 +1442,8 @@ frame :: proc() {
 
 	chh := chooser_height() // the open / save bar when picking a file for another app
 	ph := player_height()
-	area := Rect{cx, app.header_h, W - cx, H - app.header_h - ph - chh}
+	th := min(term_height(), H - app.header_h - ph - chh - px(120)) // terminal panel (F4)
+	area := Rect{cx, app.header_h, W - cx, H - app.header_h - ph - chh - th}
 	// Now Playing fully open covers the panes: don't spend time drawing what can't be seen
 	covered := mu.full && now_s() - mu.full_t0 > 0.45
 	if covered {
@@ -1381,6 +1461,11 @@ frame :: proc() {
 	} else {
 		draw_pane(area, true)
 	}
+	if tp.open {
+		pr := Rect{cx, H - ph - chh - th, W - cx, th}
+		if app.pressed && !contains(pr, app.mx, app.my) do tp.focused = false // clicked back into the files
+		draw_term_panel(pr)
+	}
 	if !covered do draw_player({cx, H - ph - chh, W - cx, ph})
 	draw_chooser_bar({cx, H - chh, W - cx, chh})
 
@@ -1394,6 +1479,8 @@ frame :: proc() {
 	case .Batch_Rename: draw_batch(W, H)
 	case .Tag_Edit:     draw_tag_edit(W, H)
 	case .Tag_Pick:     draw_tag_pick(W, H)
+	case .Palette:      draw_palette(W, H)
+	case .Conflict:     draw_conflict(W, H)
 	case:               draw_dialog(W, H)
 	}
 	draw_preview(W, H)
@@ -1418,7 +1505,7 @@ draw_header :: proc(r: Rect) {
 	cr := Rect{right - bs, y, bs, bs}
 	hot(cr)
 	circ := Rect{cr.x + px(5), cr.y + px(5), px(24), px(24)}
-	rrect(circ, px(12), hex(0xffffff, 40 if hovering(cr) else 22))
+	rrect(circ, px(12), tint(40 if hovering(cr) else 22))
 	glyph_center(circ, I_CLOSE, fs(12), FG)
 	if clicked(cr) do push(.Close)
 	right -= bs + px(8)
@@ -1439,6 +1526,7 @@ draw_header :: proc(r: Rect) {
 		right -= bs + px(2)
 		cx, cy := right + bs / 2, y + bs / 2
 		head := int(app.now * 12) % 8
+		redraw_in(84) // the next dot lights up in 1/12 s
 		for i in 0 ..< 8 {
 			a := f32(i) / 8 * 2 * math.PI
 			fade := u8(60 + 195 * ((8 + i - head) % 8) / 7)
@@ -1458,8 +1546,8 @@ draw_header :: proc(r: Rect) {
 		tw := f32(text_width("中身", fs(12), true))
 		tog := Rect{bar.x + bar.w - tw - px(22), bar.y + px(5), tw + px(16), bar.h - px(10)}
 		draw_edit(&app.search, {bar.x, bar.y, bar.w - tog.w - px(8), bar.h}, app.edit_focus == .Search, I_SEARCH)
-		rrect(tog, tog.h / 2, ACCENT if content_search_on else hex(0xffffff, 22))
-		text(tog.x + px(8), baseline(tog, fs(12)), "中身", fs(12), hex(0x060913) if content_search_on else DIM, true)
+		rrect(tog, tog.h / 2, ACCENT if content_search_on else tint(22))
+		text(tog.x + px(8), baseline(tog, fs(12)), "中身", fs(12), ON_ACCENT if content_search_on else DIM, true)
 		if content_running() do progress_ring(shrink(tog, tog.h / 2 - px(3)), 2, false)
 		if clicked(tog) {
 			content_search_on = !content_search_on
@@ -1472,7 +1560,7 @@ draw_header :: proc(r: Rect) {
 }
 
 draw_pathbar :: proc(bar: Rect) {
-	rrect(bar, px(6), hex(0xffffff, 14))
+	rrect(bar, px(6), tint(14))
 	Seg :: struct {
 		label: string,
 		path:  string,
@@ -1484,11 +1572,17 @@ draw_pathbar :: proc(bar: Rect) {
 	} else if in_trash() {
 		append(&segs, Seg{"ゴミ箱", app.trash_files, I_TRASH})
 	} else {
-		rest := app.cwd
+		cwd := app.cwd
+		archive := ""
+		if in_archive() {
+			archive, _, _ = arc_split(cwd)
+			cwd = cwd[len(ARC_PREFIX):]
+		}
+		rest := cwd
 		base := "/"
-		if app.cwd == app.home || strings.has_prefix(app.cwd, strings.concatenate({app.home, "/"}, context.temp_allocator)) {
+		if cwd == app.home || strings.has_prefix(cwd, strings.concatenate({app.home, "/"}, context.temp_allocator)) {
 			append(&segs, Seg{"ホーム", app.home, I_HOME})
-			rest = app.cwd[len(app.home):]
+			rest = cwd[len(app.home):]
 			base = app.home
 		} else {
 			append(&segs, Seg{"", "/", I_DRIVE})
@@ -1497,7 +1591,8 @@ draw_pathbar :: proc(bar: Rect) {
 		for part in strings.split(strings.trim(rest, "/"), "/", context.temp_allocator) {
 			if part == "" do continue
 			acc, _ = filepath.join({acc, part}, context.temp_allocator)
-			append(&segs, Seg{part, acc, 0})
+			icon: rune = 0xf1c6 if acc == archive else 0 // file-archive
+			append(&segs, Seg{part, arc_segment_path(acc, archive) if archive != "" else acc, icon})
 		}
 	}
 	size := fs(14)
@@ -1560,7 +1655,7 @@ draw_body :: proc() {
 	if d := app.scroll_to - app.scroll; abs(d) < 0.5 {
 		app.scroll = app.scroll_to
 	} else {
-		app.scroll += d * (1 - math.exp(-app.dt * 16)) // frame-rate independent easing
+		app.scroll += d * (1 - math.exp(-app.dt * 16 * anim_k())) // frame-rate independent easing
 		app.animating = true
 	}
 	app.scroll = clamp(app.scroll, 0, max_scroll)
@@ -1648,7 +1743,7 @@ draw_body :: proc() {
 			is := px(64) * pop
 			ix, iy := r.x + (r.w - is) / 2, r.y + px(8) - (is - px(64)) / 2
 			th: ^Thumb
-			if !e.is_dir && (e.kind == .Image || e.kind == .Video || e.kind == .Audio) do th = thumb_get(full_path(e.name), e.mtime, e.kind)
+			if !e.is_dir && (e.kind == .Image || e.kind == .Video || e.kind == .Audio) && !in_archive() do th = thumb_get(full_path(e.name), e.mtime, e.kind)
 			if e.is_dir {
 				pi := place_icon_for(full_path(e.name))
 				folder_icon(ix, iy, is, pi, tint_of(e.name))
@@ -1670,7 +1765,7 @@ draw_body :: proc() {
 			is := px(28) * pop
 			ix, iy := r.x + px(16) - (is - px(28)) / 2, r.y + (r.h - is) / 2
 			th: ^Thumb
-			if !e.is_dir && (e.kind == .Image || e.kind == .Video || e.kind == .Audio) do th = thumb_get(full_path(e.name), e.mtime, e.kind)
+			if !e.is_dir && (e.kind == .Image || e.kind == .Video || e.kind == .Audio) && !in_archive() do th = thumb_get(full_path(e.name), e.mtime, e.kind)
 			if e.is_dir {
 				folder_icon(ix, iy, is, 0, tint_of(e.name))
 			} else if th != nil do draw_thumb(ix, iy, is, th, e.kind)
@@ -1783,10 +1878,11 @@ draw_body :: proc() {
 	if ch > b.h {
 		th := max(px(40), b.h * b.h / ch)
 		ty := b.y + (b.h - th) * (app.scroll / (ch - b.h))
-		rrect({b.x + b.w - px(8), ty + px(2), px(4), th - px(4)}, px(2), hex(0xffffff, 60))
+		rrect({b.x + b.w - px(8), ty + px(2), px(4), th - px(4)}, px(2), tint(60))
 	}
 	reset_clip()
 	draw_floating_bar(b)
+	draw_jump_hint(b)
 }
 
 draw_list_header :: proc(b: Rect) {
@@ -1893,7 +1989,7 @@ draw_dialog :: proc(W, H: f32) {
 	case .Overwrite:
 		title = fmt.tprintf("「%s」は既にあります。上書きしますか？", filepath.base(chooser.overwrite))
 		body, ok, style = "今の内容は置き換えられます。", "上書き", 2
-	case .None, .Props, .Batch_Rename, .Tag_Edit, .Tag_Pick: // drawn elsewhere
+	case .None, .Props, .Batch_Rename, .Tag_Edit, .Tag_Pick, .Palette, .Conflict: // drawn elsewhere
 	}
 	tsize := fs(16)
 	tw := f32(text_width(title, tsize, true))
@@ -1931,7 +2027,7 @@ draw_toast :: proc(W, H: f32) {
 	if app.toast_undo {
 		br := Rect{r.x + r.w - ub - px(4), r.y + px(4), ub, r.h - px(8)}
 		rrect(br, px(16), with_alpha(ACCENT, 255 if hovering(br) else 220))
-		text(br.x + px(14), baseline(br, size), "元に戻す", size, hex(0x060913), true)
+		text(br.x + px(14), baseline(br, size), "元に戻す", size, ON_ACCENT, true)
 		if clicked(br) {
 			app.toast_until = ticks_ms() + 300
 			push(.Undo)
@@ -1991,6 +2087,7 @@ on_key :: proc(ev: Ev) {
 	key := ev.key
 	ctrl, shift, alt := .Ctrl in ev.mods, .Shift in ev.mods, .Alt in ev.mods
 
+	if term_focused() && app.dialog == .None && !app.menu_open && !pv.open && !dn.open && term_key(ev) do return
 	if app.dialog == .None && app.edit_focus == .None && music_key(key) do return
 	if dn.open {
 		if !dn.closing do donut_key(key)
@@ -2005,10 +2102,13 @@ on_key :: proc(ev: Ev) {
 		return
 	}
 	if app.dialog != .None {
+		if app.dialog == .Palette && palette_key(key) do return
+		if app.dialog == .Conflict && conflict_key(key) do return
 		if e := active_edit(); e != nil && e.pre == "" {
 			if edit_key(e, key, ctrl, shift) do return
 			if ev.text != "" {
 				edit_insert(e, ev.text)
+				pal_sel = 0
 				return
 			}
 		}
@@ -2061,41 +2161,14 @@ on_key :: proc(ev: Ev) {
 		if !ctrl && !alt do return
 	}
 
+	if vim_key(key, ev.mods) do return
+	if c, ok := key_command(key, ev.mods); ok { // bindings: defaults or config.ame keys { }
+		run_command(c)
+		return
+	}
 	cols := app.cols if app.grid else 1
 	switch {
-	case ctrl && key == K_L: push(.Path_Edit)
-	case ctrl && key == K_F: push(.Search)
-	case ctrl && key == K_H: push(.Hidden)
-	case ctrl && key == K_1: push(.View_List)
-	case ctrl && key == K_2: push(.View_Grid)
-	case ctrl && key == K_3: push(.View_Tree)
-	case tree_mode() && (key == K_RIGHT || key == K_LEFT) && app.focus >= 0:
-		vi := app.view[app.focus]
-		e := app.entries[vi]
-		if e.is_dir && (e.name in app.expanded) != (key == K_RIGHT) do push(.Tree_Toggle, vi)
-	case ctrl && key == K_A: push(.Select_All)
-	case ctrl && shift && key == K_C: push(.Copy_Path)
-	case ctrl && key == K_C: push(.Copy if len(selection()) > 0 else .Copy_Path) // nothing selected: the folder's path
-	case ctrl && key == K_X: push(.Cut)
-	case ctrl && key == K_V: push(.Paste)
-	case ctrl && !shift && key == K_S: push(.Select_Pattern)
-	case ctrl && shift && key == K_N: push(.Mkdir)
-	case ctrl && key == K_R: push(.Reload)
-	case ctrl && key == K_Q: push(.Close)
-	case ctrl && key == K_W: push(.Close_Tab, app.cur_tab)
-	case ctrl && key == K_T: push(.New_Tab)
-	case ctrl && (key == K_TAB || key == K_PAGEDOWN): push(.Next_Tab, 1)
-	case ctrl && (key == K_ISO_LEFT_TAB || key == K_PAGEUP): push(.Next_Tab, -1)
-	case key == K_F5: push(.Reload)
-	case key == K_F2: push(.Rename)
-	case key == K_DELETE && shift: push(.Delete)
-	case key == K_DELETE: push(.Trash)
-	case alt && key == K_LEFT: push(.Back)
-	case alt && key == K_RIGHT: push(.Forward)
-	case alt && key == K_UP: push(.Up)
-	case alt && key == K_DOWN: push(.Open, -1)
-	case alt && key == K_HOME: push(.Home)
-	case key == K_RETURN || key == K_KP_ENTER: push(.Open, -1)
+	case tree_mode() && (key == K_RIGHT || key == K_LEFT) && app.focus >= 0: tree_key(key == K_RIGHT)
 	case key == K_LEFT && app.grid: move_focus(-1, shift)
 	case key == K_RIGHT && app.grid: move_focus(1, shift)
 	case key == K_UP: move_focus(-cols, shift)
@@ -2111,13 +2184,9 @@ on_key :: proc(ev: Ev) {
 		app.mx, app.my = app.body.x + app.body.w / 3, app.body.y + app.body.h / 3
 		sel := selection()
 		push(.Context, sel[0] if len(sel) > 0 else -1)
-	case key == K_SPACE && !ctrl && !alt: push(.Preview)
-	case ctrl && key == K_E: push(.Convert)
-	case key == K_F3: push(.Split)
-	case ctrl && key == K_D: push(.Bookmark)
-	case ctrl && key == K_I: push(.Props)
-	case ctrl && key == K_Z: push(.Undo)
 	case key == K_TAB && app.split && !ctrl: swap_panes()
+	case !ctrl && !alt && ev.text != "" && cfg.type_jump:
+		type_jump(ev.text) // move to the first name starting with what was typed
 	case !ctrl && !alt && ev.text != "":
 		// type-ahead search like GNOME Files
 		edit_set(&app.search, ev.text)
@@ -2160,6 +2229,10 @@ on_event :: proc(ev: Ev) -> bool {
 		on_key(ev)
 		return true
 	case .Text:
+		if term_focused() && app.dialog == .None {
+			term_text(ev.text) // IME input into the terminal panel
+			return true
+		}
 		if e := active_edit(); e != nil {
 			edit_insert(e, ev.text)
 			if app.edit_focus == .Search do refilter()
@@ -2246,11 +2319,7 @@ main :: proc() {
 	if len(os.args) >= 2 && os.args[1] == "--render" do os.exit(render_helper_main(os.args[2:])) // document renderer (viewer.odin)
 	if len(os.args) >= 2 && os.args[1] == "--hold" do os.exit(hold_main(os.args[2:])) // inside a removal's terminal (pkgs.odin)
 	if len(os.args) >= 2 && os.args[1] == "--portal" do os.exit(portal_main()) // the file chooser service (portal.odin)
-	opacity := 0.7
-	if s := os.get_env("GF_OPACITY", context.temp_allocator); s != "" {
-		if v, ok := strconv.parse_f64(s); ok do opacity = clamp(v, 0, 1)
-	}
-	BG = hex(0x060913, u8(opacity * 255))
+	settings_load() // config.ame: theme, keys, actions
 
 	if !font_init() {
 		fmt.eprintln("Ame-FileManager: no usable font found")
@@ -2280,12 +2349,24 @@ main :: proc() {
 	start := app.home // a plain start always opens Home
 	if len(os.args) > 2 && os.args[1] == "--choose" { // a file chooser for another app (chooser.odin)
 		if f := chooser_parse(os.args[2:]); f != "" && os.is_dir(f) do start = f
-	} else if len(os.args) > 1 {
-		start = os.args[1]
-		if strings.has_prefix(start, "file://") do start = start[7:]
-		if !os.is_dir(start) do start = filepath.dir(start)
+	}
+	selects := make([dynamic]string, context.temp_allocator) // files given on the command line (FileManager1.ShowItems): shown selected
+	if len(os.args) > 1 && os.args[1] != "--choose" {
+		for a in os.args[1:] {
+			p := uri_path(a) if strings.has_prefix(a, "file://") else a
+			if p == "" do continue
+			if !filepath.is_abs(p) do p, _ = filepath.abs(p, context.temp_allocator)
+			if os.is_dir(p) && len(selects) == 0 {start = p; break}
+			if len(selects) == 0 do start = filepath.dir(p)
+			if filepath.dir(p) == start do append(&selects, filepath.base(p))
+		}
 	}
 	if !go_to(start) do go_to(app.home)
+	for name in selects do for vi, k in app.view do if app.entries[vi].name == name {
+		app.entries[vi].sel = true
+		app.focus, app.anchor = k, k
+		ensure_visible(k)
+	}
 	dump_path := os.get_env("GF_DUMP", context.allocator)
 	watch_init()
 	load_rules()
@@ -2300,7 +2381,11 @@ main :: proc() {
 
 
 
-	dirty, urgent := true, false
+	dirty, urgent, starved := true, false, false
+	when ODIN_OS == .Linux {
+		// let the kernel batch our timer wake-ups with others' (up to 2 ms late; input isn't timed)
+		c_prctl(PR_SET_TIMERSLACK, 2_000_000)
+	}
 	refresh_at, other_refresh_at: i64 // debounced reloads after directory changes
 	for app.running && !plat_closed() {
 		now := ticks_ms()
@@ -2338,9 +2423,11 @@ main :: proc() {
 		// clicks/keys draw at once; hover/scroll wait for the compositor's frame callback
 		if dirty && (urgent || plat_can_draw()) {
 			buf, bw, bh := plat_begin()
+			starved = buf == nil
 			if buf != nil {
-				app.S = f32(plat_scale())
+				app.S = plat_scale()
 				cv = Canvas{buf.px, bw, bh, bw, {0, 0, bw, bh}}
+				redraw_at = 0 // this frame is the one asked for
 				frame()
 				app.pressed, app.released, app.wheel = false, false, 0
 				if len(app.pending) > 0 {
@@ -2356,33 +2443,43 @@ main :: proc() {
 				}
 			}
 		}
-		want := app.edit_focus != .None && active_edit() != nil
+		want := (app.edit_focus != .None && active_edit() != nil) || term_focused()
 		plat_text_input(want, app.ime_rect)
 		free_all(context.temp_allocator)
 
 		timeout := -1
 		if app.toast != "" && app.toast_until > ticks_ms() do timeout = int(app.toast_until - ticks_ms()) + 10
-		if dirty do timeout = 16 // waiting for the compositor to release a buffer
-		if len(jobs) > 0 && (timeout < 0 || timeout > 100) do timeout = 100 // poll children + spinner
+		// waiting for a frame callback or a buffer release: both arrive on the Wayland fd.
+		// Only if no buffer could be had, look again after a while in case a release was lost.
+		if dirty && starved && (timeout < 0 || timeout > 250) do timeout = 250
+		when ODIN_OS != .Linux {
+			if len(spawned) > 0 && (timeout < 0 || timeout > 100) do timeout = 100 // reap children (no pidfd)
+		}
 		if app.walking do timeout = 0 // keep searching between events
 		// playing: the mini player's equalizer at ~12 fps; Now Playing only needs its clock
 		// and seek bar (4 fps) — lyrics scrolling and video drive their own frames
 		tick := 250 if mu.full else 80
-		if music_playing() && !mu.paused && (timeout < 0 || timeout > tick) do timeout = tick
-		for deadline in ([]i64{refresh_at, other_refresh_at, rules_deadline(), project_deadline(), devices_deadline()}) {
+		if music_playing() && !mu.paused && plat_visible() && (timeout < 0 || timeout > tick) do timeout = tick
+		for deadline in ([]i64{refresh_at, other_refresh_at, rules_deadline(), project_deadline(), devices_deadline(), jump_deadline(), redraw_at}) {
 			if deadline == 0 do continue
 			d := int(max(deadline - ticks_ms(), 0))
 			timeout = d if timeout < 0 else min(timeout, d)
 		}
 		dirs := make([dynamic]string, context.temp_allocator)
-		append(&dirs, app.cwd)
-		if app.split do append(&dirs, app.other.cwd)
+		if !is_arc_path(app.cwd) do append(&dirs, app.cwd)
+		if app.split && !is_arc_path(app.other.cwd) do append(&dirs, app.other.cwd)
+		settings_watch_dirs(&dirs) // config.ame applies when saved
 		for r in rules do append(&dirs, r.dir)
 		project_watch_dirs(&dirs) // project badges follow edits, downloads and new files live
 		devices_watch_dirs(&dirs) // phones and drives show up when plugged in
 		watch_set(dirs[:])
 		if len(jobs) > 0 do update_progress()
-		alive, redraw, timed_out := plat_wait(timeout, watch_fds())
+		term_follow() // the terminal panel cds along with the view
+		wfds := make([dynamic]posix.FD, context.temp_allocator)
+		append(&wfds, ..watch_fds())
+		term_fds(&wfds)
+		child_fds(&wfds) // finished children wake us (Linux pidfd) instead of polling
+		alive, redraw, timed_out := plat_wait(timeout, wfds[:])
 		if !alive {
 			e, iface, id, code := plat_error()
 			fmt.eprintfln("Ame-FileManager: lost the Wayland connection (errno %d, protocol error %d on %s#%d)", e, code, iface, id)
@@ -2394,10 +2491,16 @@ main :: proc() {
 			rule_dir_changed(d)
 			project_changed(d)
 			devices_changed(d)
+			if settings_changed(d) do dirty = true
 		}
 		if (reap_jobs() || reap_ops()) && app.dialog == .None do reload()
+		if term_poll() do dirty = true
 		// timeout = toast expired or retrying a busy buffer
 		if redraw || timed_out do dirty = true
+		if redraw_at != 0 && ticks_ms() >= redraw_at {
+			redraw_at = 0
+			dirty = true
+		}
 		if redraw do urgent = true // configure (e.g. move/resize): answer with a new-size buffer at once, never leave it unpainted
 		if len(events) == 0 do continue
 		// apply events; stop at the first click/key so it gets its own frame
@@ -2416,6 +2519,7 @@ main :: proc() {
 	}
 	// leave nothing running behind
 	music_stop()
+	term_shutdown()
 	for op in ops do sync.atomic_store(&op.prog.cancel, true)
 	for len(ops) > 0 do reap_ops()
 }
@@ -2487,7 +2591,7 @@ draw_tabbar :: proc(r: Rect) {
 	target := x0 + f32(app.cur_tab) * tw
 	if app.tab_x == 0 do app.tab_x = target
 	if d := target - app.tab_x; abs(d) > 0.5 {
-		app.tab_x += d * (1 - math.exp(-app.dt * 18))
+		app.tab_x += d * (1 - math.exp(-app.dt * 18 * anim_k()))
 		app.animating = true
 	} else do app.tab_x = target
 	rrect({app.tab_x + px(2), r.y + px(4), tw - px(4), r.h - px(9)}, px(7), ACTIVE)

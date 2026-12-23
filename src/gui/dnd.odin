@@ -73,6 +73,7 @@ drag_clear :: proc() {
 // Pointer moved far enough with the button down on a selected item.
 drag_begin :: proc() {
 	drag_clear()
+	if in_archive() do return // its items aren't files yet (取り出す first)
 	for vi in selection() {
 		e := &app.entries[vi]
 		p := strings.clone(full_path(e.name))
@@ -106,7 +107,7 @@ draw_ghost :: proc(x, y, sc: f32) {
 		r := Rect{cx + off, cy - off, cs, cs}
 		rrect({r.x, r.y + px(4) * sc, r.w, r.h}, px(14) * sc, hex(0x000000, 70))
 		rrect(r, px(14) * sc, hex(0x1e2433, 235 if i == 0 else 200))
-		rrect(r, px(14) * sc, hex(0xffffff, 40), px(1))
+		rrect(r, px(14) * sc, tint(40), px(1))
 		if i != 0 do continue
 		it := dd.items[0]
 		is := cs * 0.7
@@ -249,11 +250,11 @@ draw_drag_overlay :: proc(W, H: f32) {
 	if dd.kind == .None && !dd.keep && !dd.invalid && dd.hot != "" do set_str(&dd.hot, "")
 	own := dragging_own()
 	if app.dnd_on && own {
-		k := 1 - math.exp(-app.dt * 24)
+		k := 1 - math.exp(-app.dt * 24 * anim_k())
 		dd.gx += (app.dnd_x - dd.gx) * k
 		dd.gy += (app.dnd_y - dd.gy) * k
 		want: f32 = 0.86 if dd.kind != .None else 1
-		dd.gs += (want - dd.gs) * (1 - math.exp(-app.dt * 14))
+		dd.gs += (want - dd.gs) * (1 - math.exp(-app.dt * 14 * anim_k()))
 		if abs(app.dnd_x - dd.gx) + abs(app.dnd_y - dd.gy) > 0.5 || abs(want - dd.gs) > 0.005 do app.animating = true
 		// lift: pops up with a little overshoot
 		p := clamp((app.now - dd.t0) / 0.3, 0, 1)

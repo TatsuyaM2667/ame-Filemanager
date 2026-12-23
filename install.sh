@@ -72,6 +72,9 @@ if [ -z "$NO_PORTAL" ]; then
     mkdir -p "$PREFIX/share/dbus-1/services"
     sed "s|@BIN@|$PREFIX/bin/ame-filemanager|" packaging/portal/org.freedesktop.impl.portal.desktop.amefm.service \
         > "$PREFIX/share/dbus-1/services/org.freedesktop.impl.portal.desktop.amefm.service"
+    # "show in folder" from browsers and editors (org.freedesktop.FileManager1)
+    sed "s|@BIN@|$PREFIX/bin/ame-filemanager|" packaging/portal/org.freedesktop.FileManager1.service \
+        > "$PREFIX/share/dbus-1/services/org.freedesktop.FileManager1.service"
     pdir=/usr/share/xdg-desktop-portal/portals   # xdg-desktop-portal reads .portal files only here
     if [ -w "$pdir" ]; then
         install -m 644 packaging/portal/amefm.portal "$pdir/amefm.portal"

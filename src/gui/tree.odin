@@ -119,7 +119,7 @@ draw_tree_row :: proc(e: ^Entry, r, hit: Rect, hov: bool) {
 	depth := strings.count(e.name, "/")
 	indent := px(18)
 	x0 := r.x + px(10)
-	for l in 0 ..< depth do fill({x0 + f32(l) * indent + px(7), r.y, 1, r.h}, hex(0xffffff, 20)) // indent guides
+	for l in 0 ..< depth do fill({x0 + f32(l) * indent + px(7), r.y, 1, r.h}, tint(20)) // indent guides
 	x := x0 + f32(depth) * indent
 	cy := r.y + r.h / 2
 	if e.is_dir {
@@ -141,7 +141,7 @@ draw_tree_row :: proc(e: ^Entry, r, hit: Rect, hov: bool) {
 	} else if is_now_playing(e.name) {
 		eq_badge(x + px(20), cy - px(7), px(14))
 	} else if l, ok := lang_of(e.name); ok {
-		rrect({x + px(18), cy - px(8), px(16), px(16)}, px(4), hex(0xffffff, 230))
+		rrect({x + px(18), cy - px(8), px(16), px(16)}, px(4), tint(230))
 		draw_lang({x + px(18), cy - px(8), px(16), px(16)}, l, px(12))
 	} else {
 		glyph_center({x + px(16), r.y, px(22), r.h}, KIND_GLYPH[e.kind], fs(12), hex(KIND_COLOR[e.kind], 220))

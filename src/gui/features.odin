@@ -233,7 +233,7 @@ draw_free_space :: proc(w, H: f32) {
 	text(px(18), r.y + px(22), label, fs(12), DIM)
 	used := 1 - f32(f64(space.free) / f64(space.total))
 	bar := Rect{px(18), r.y + px(32), w - px(36), px(6)}
-	rrect(bar, px(3), hex(0xffffff, 25))
+	rrect(bar, px(3), tint(25))
 	rrect({bar.x, bar.y, max(bar.h, bar.w * used), bar.h}, px(3), DANGER if used > 0.9 else ACCENT)
 }
 
