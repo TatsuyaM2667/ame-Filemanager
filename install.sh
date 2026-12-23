@@ -8,9 +8,11 @@ set -e
 cd "$(dirname "$0")"
 PREFIX="${PREFIX:-$HOME/.local}"
 
-LINK=""
+SLIM="-Wl,--gc-sections -Wl,-s"
+# smaller binary: no file/line strings in it, unused code dropped, no symbol table
+LINK="-extra-linker-flags:$SLIM"
 case "$(uname -s)" in
-FreeBSD) LINK='-extra-linker-flags:-L/usr/local/lib' ;; # ports install libs under /usr/local
+FreeBSD) LINK="-extra-linker-flags:-L/usr/local/lib $SLIM" ;; # ports install libs under /usr/local
 esac
 
 if ! command -v odin >/dev/null 2>&1; then
@@ -20,7 +22,7 @@ fi
 
 mkdir -p zig-out/bin
 # GUI: pure Odin (Wayland + FreeType + xkbcommon)
-if ! odin build src/gui -out:zig-out/bin/ame-filemanager -o:speed $LINK; then
+if ! odin build src/gui -out:zig-out/bin/ame-filemanager -o:speed -source-code-locations:none -dynamic-map-calls "$LINK"; then
     echo "" >&2
     echo "Build failed. Usual causes:" >&2
     echo "  - Odin too old ($(odin version 2>/dev/null)); dev-2026-08 or newer is needed" >&2
@@ -34,7 +36,7 @@ ZIG="${ZIG:-zig}"
 if command -v "$ZIG" >/dev/null 2>&1 && "$ZIG" version | grep -q '^0\.13\.'; then
     mkdir -p zig-cache
     rm -f zig-cache/libgfcore.a
-    odin build src/core -build-mode:static -no-entry-point -o:speed -out:zig-cache/libgfcore.a $LINK
+    odin build src/core -build-mode:static -no-entry-point -o:speed -out:zig-cache/libgfcore.a
     "$ZIG" build -Doptimize=ReleaseSafe
 else
     echo "note: Zig 0.13 not found, skipping gf-cli (the GUI does not need it)"

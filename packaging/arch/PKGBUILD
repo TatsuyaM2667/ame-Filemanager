@@ -45,7 +45,7 @@ build() {
     cd ame-Filemanager
     local odin
     odin=$(echo "$srcdir"/odin-linux-*/odin)
-    "$odin" build src/gui -out:ame-filemanager -o:speed
+    "$odin" build src/gui -out:ame-filemanager -o:speed -source-code-locations:none -dynamic-map-calls -extra-linker-flags:"-Wl,--gc-sections -Wl,-s"
 }
 
 package() {

@@ -18,7 +18,7 @@ odin-core:
 build: odin-core
 	@echo "Building Ame-FileManager CLI..."
 	$(ZIG) build
-	odin build src/gui -out:zig-out/bin/ame-filemanager -o:speed
+	odin build src/gui -out:zig-out/bin/ame-filemanager -o:speed -source-code-locations:none -dynamic-map-calls -extra-linker-flags:"-Wl,--gc-sections -Wl,-s"
 
 # Run CLI
 run: build

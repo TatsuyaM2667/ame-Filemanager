@@ -59,7 +59,7 @@ echo "[4/4] Building Zig CLI + Odin GUI..."
 "$ZIG" build
 
 # GUI (pure Odin: Wayland + FreeType + xkbcommon)
-odin build src/gui -out:zig-out/bin/ame-filemanager -o:speed
+odin build src/gui -out:zig-out/bin/ame-filemanager -o:speed -source-code-locations:none -dynamic-map-calls -extra-linker-flags:"-Wl,--gc-sections -Wl,-s"
 
 if [ ! -f "zig-out/bin/gf-cli" ]; then
     echo "❌ Error: Failed to build Zig CLI"
