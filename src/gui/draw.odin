@@ -59,16 +59,43 @@ clear_canvas :: proc(c: Color) {
 	}
 }
 
+// x / 255 rounded, without a division (exact for x < 65536).
+div255 :: #force_inline proc "contextless" (x: u32) -> u32 {
+	t := x + 128
+	return (t + (t >> 8)) >> 8
+}
+
+// Premultiplied "over" of a color with alpha a (0..255) onto d: two channels per multiply,
+// each 16-bit lane holds at most 255 * 255, so lanes never carry into each other.
+@(private = "file")
+over :: #force_inline proc "contextless" (d, src_rb, src_ag, inv: u32) -> u32 {
+	rb := (d & 0x00ff00ff) * inv + src_rb + 0x00800080
+	ag := ((d >> 8) & 0x00ff00ff) * inv + src_ag + 0x00800080
+	rb = ((rb + ((rb >> 8) & 0x00ff00ff)) >> 8) & 0x00ff00ff
+	ag = (ag + ((ag >> 8) & 0x00ff00ff)) & 0xff00ff00
+	return rb | ag
+}
+
 blend :: #force_inline proc(p: ^u32, c: Color, cov: u32) {
-	a := (u32(c.a) * cov * draw_alpha + 32512) / 65025
+	a := div255(div255(u32(c.a) * cov) * draw_alpha)
 	if a == 0 do return
 	inv := 255 - a
-	d := p^
-	r := (u32(c.r) * a + ((d >> 16) & 0xff) * inv + 127) / 255
-	g := (u32(c.g) * a + ((d >> 8) & 0xff) * inv + 127) / 255
-	b := (u32(c.b) * a + (d & 0xff) * inv + 127) / 255
-	oa := a + ((d >> 24) * inv + 127) / 255
-	p^ = oa << 24 | r << 16 | g << 8 | b
+	p^ = over(p^, (u32(c.r) * a) << 16 | u32(c.b) * a, (255 * a) << 16 | u32(c.g) * a, inv)
+}
+
+// A run of pixels in one color: the source is set up once, opaque runs are plain stores.
+blend_span :: proc(row: []u32, c: Color) {
+	a := div255(u32(c.a) * draw_alpha)
+	if a == 0 do return
+	if a == 255 {
+		v := 0xff000000 | u32(c.r) << 16 | u32(c.g) << 8 | u32(c.b)
+		for &d in row do d = v
+		return
+	}
+	inv := 255 - a
+	src_rb := (u32(c.r) * a) << 16 | u32(c.b) * a
+	src_ag := (255 * a) << 16 | u32(c.g) * a
+	for &d in row do d = over(d, src_rb, src_ag, inv)
 }
 
 fill :: proc(r: Rect, c: Color) {
@@ -76,9 +103,8 @@ fill :: proc(r: Rect, c: Color) {
 	y0 := max(i32(math.round(r.y)), cv.clip[1])
 	x1 := min(i32(math.round(r.x + r.w)), cv.clip[2])
 	y1 := min(i32(math.round(r.y + r.h)), cv.clip[3])
-	for y in y0 ..< y1 {
-		for x in x0 ..< x1 do blend(&cv.px[y * cv.stride + x], c, 255)
-	}
+	if x1 <= x0 do return
+	for y in y0 ..< y1 do blend_span(cv.px[y * cv.stride + x0:][:x1 - x0], c)
 }
 
 // Anti-aliased rounded rectangle; ring > 0 draws only a border of that width.
@@ -115,9 +141,23 @@ rrect :: proc(r: Rect, rad: f32, c: Color, ring: f32 = 0) {
 			if ix1 > ix0 {
 				for x in x0 ..< ix0 do edge_px(x, y, cx, hx, qy, rad, ring, c)
 				if ring <= 0 {
-					row := cv.px[y * cv.stride:]
-					for x in ix0 ..< ix1 do blend(&row[x], c, 255)
+					blend_span(cv.px[y * cv.stride + ix0:][:ix1 - ix0], c)
 				}
+				for x in ix1 ..< x1 do edge_px(x, y, cx, hx, qy, rad, ring, c)
+				continue
+			}
+		}
+		// rows through the rounded ends: between the corners the coverage is the same all along
+		// the row (only qy matters), so only the corner pixels need the distance
+		if qy >= 0 && hx > 0 {
+			ix0 := max(i32(math.ceil(cx - hx - 0.5)), x0)
+			ix1 := min(i32(math.floor(cx + hx - 0.5)) + 1, x1)
+			if ix1 > ix0 {
+				d := qy - rad
+				cov := clamp(0.5 - d, 0, 1)
+				if ring > 0 do cov -= clamp(0.5 - d - ring, 0, 1)
+				for x in x0 ..< ix0 do edge_px(x, y, cx, hx, qy, rad, ring, c)
+				if cov > 0 do blend_span(cv.px[y * cv.stride + ix0:][:ix1 - ix0], {c.r, c.g, c.b, u8(f32(c.a) * cov + 0.5)})
 				for x in ix1 ..< x1 do edge_px(x, y, cx, hx, qy, rad, ring, c)
 				continue
 			}

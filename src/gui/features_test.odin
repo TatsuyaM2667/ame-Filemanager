@@ -5,6 +5,7 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 import "core:time"
+import "core:math"
 import "core:mem/virtual"
 
 @(test)
@@ -362,4 +363,73 @@ test_fractional_scale :: proc(t: ^testing.T) {
 	testing.expect_value(t, frac_px(1000, 180), 1500) // 150 %
 	testing.expect_value(t, frac_px(333, 150), 416) // 416.25
 	testing.expect_value(t, frac_px(3, 180), 5) // 4.5 rounds up
+}
+
+@(test)
+test_blend_math :: proc(t: ^testing.T) {
+	for x in u32(0) ..< 65536 do if div255(x) != (x + 127) / 255 && div255(x) != x / 255 + 1 {
+		testing.expectf(t, false, "div255(%d) = %d", x, div255(x))
+		break
+	}
+	// the two-lanes-per-multiply "over" agrees with per-channel math (±1 for rounding)
+	saved := draw_alpha
+	defer draw_alpha = saved
+	draw_alpha = 255
+	worst: i32
+	for i in u32(0) ..< 20000 {
+		h := i * 2654435761
+		d := h ~ (h >> 7) * 40503
+		da := d >> 24
+		d = da << 24 | min((d >> 16) & 0xff, da) << 16 | min((d >> 8) & 0xff, da) << 8 | min(d & 0xff, da) // valid premultiplied
+		c := Color{u8(h), u8(h >> 8), u8(h >> 16), u8(h >> 3)}
+		p := d
+		blend(&p, c, 255)
+		a := u32(c.a)
+		want := [4]u32 {
+			(u32(c.b) * a + (d & 0xff) * (255 - a)) / 255, (u32(c.g) * a + ((d >> 8) & 0xff) * (255 - a)) / 255,
+			(u32(c.r) * a + ((d >> 16) & 0xff) * (255 - a)) / 255, a + (da * (255 - a)) / 255,
+		}
+		for k in 0 ..< 4 do worst = max(worst, abs(i32((p >> (u32(k) * 8)) & 0xff) - i32(want[k])))
+		row := []u32{d, d, d}
+		blend_span(row, c)
+		testing.expect_value(t, row[1], p)
+	}
+	testing.expectf(t, worst <= 1, "off by %d", worst)
+}
+
+@(test)
+test_rrect_fast_paths :: proc(t: ^testing.T) {
+	saved_cv, saved_alpha, saved_k := cv, draw_alpha, radius_k
+	defer {cv = saved_cv; draw_alpha = saved_alpha; radius_k = saved_k}
+	draw_alpha, radius_k = 255, 1
+	W, H :: 120, 80
+	buf := make([]u32, W * H, context.temp_allocator)
+	ref := make([]u32, W * H, context.temp_allocator)
+	cv = Canvas{px = raw_data(buf), w = W, h = H, stride = W, clip = {0, 0, W, H}}
+	shapes := [][3]f32{{0, 0, 0}, {12, 0, 0}, {20, 0, 0}, {8, 3, 0}, {20, 2, 0}, {6, 0, 1}} // rad, ring, which rect
+	rects := []Rect{{10.3, 7.6, 100, 40}, {2, 2, 116, 76}}
+	c := Color{200, 120, 40, 170}
+	for sh in shapes {
+		r := rects[int(sh[2])]
+		rad, ring := min(sh[0], r.w / 2, r.h / 2), sh[1]
+		for &p in buf do p = 0x80101418
+		copy(ref, buf)
+		rrect(r, sh[0], c, ring)
+		// every pixel the slow way: signed distance to the rounded box
+		cx, cy := r.x + r.w / 2, r.y + r.h / 2
+		hx, hy := r.w / 2 - rad, r.h / 2 - rad
+		worst: i32
+		for y in 0 ..< H do for x in 0 ..< W {
+			qx := abs(f32(x) + 0.5 - cx) - hx
+			qy := abs(f32(y) + 0.5 - cy) - hy
+			d := math.sqrt(max(qx, 0) * max(qx, 0) + max(qy, 0) * max(qy, 0)) + min(max(qx, qy), 0) - rad
+			if qx <= 0 || qy <= 0 do d = max(qx, qy) - rad
+			cov := clamp(0.5 - d, 0, 1)
+			if ring > 0 do cov -= clamp(0.5 - d - ring, 0, 1)
+			if x < int(math.floor(r.x)) || y < int(math.floor(r.y)) || f32(x) >= math.ceil(r.x + r.w) || f32(y) >= math.ceil(r.y + r.h) do cov = 0
+			if cov > 0 do blend(&ref[y * W + x], c, u32(cov * 255))
+			for k in u32(0) ..< 4 do worst = max(worst, abs(i32((buf[y * W + x] >> (k * 8)) & 0xff) - i32((ref[y * W + x] >> (k * 8)) & 0xff)))
+		}
+		testing.expectf(t, worst <= 2, "rad %v ring %v: off by %d", sh[0], ring, worst)
+	}
 }
