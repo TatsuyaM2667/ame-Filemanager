@@ -1287,7 +1287,27 @@ draw_edit :: proc(e: ^Edit, r: Rect, focused: bool, icon: rune = 0) {
 // Widgets
 
 hovering :: proc(r: Rect) -> bool {
+	if n := hot_rects.n; n < len(hot_rects.rects) {
+		hot_rects.rects[n] = r
+		hot_rects.n += 1
+	} else do hot_rects.full = true
 	return !app.blocked && contains(r, app.mx, app.my)
+}
+
+// What the last frame looked at under the pointer: if a move crosses none of these edges,
+// the frame would come out the same, so it isn't drawn.
+hot_rects: struct {
+	rects: [1024]Rect,
+	n:     int,
+	full:  bool,
+}
+
+// Whether a pointer move from (ox, oy) to the current position can change the picture.
+pointer_matters :: proc(ox, oy: f32) -> bool {
+	// overlays, drags and the sunburst follow the exact position
+	if hot_rects.full || app.held || app.blocked || app.menu_open || dn.open || pv.open || app.dnd_on || is_storage_view() do return true
+	for r in hot_rects.rects[:hot_rects.n] do if contains(r, ox, oy) != contains(r, app.mx, app.my) do return true
+	return false
 }
 
 clicked :: proc(r: Rect) -> bool {
@@ -1412,6 +1432,7 @@ ensure_visible :: proc(k: int) {
 frame :: proc() {
 	defer plat_cursor_text(app.text_cursor)
 	app.text_cursor = false
+	hot_rects.n, hot_rects.full = 0, false
 	W, H := f32(cv.w), f32(cv.h)
 	frame_no += 1
 	t := now_s()
@@ -2534,8 +2555,10 @@ main :: proc() {
 		for n < len(events) {
 			ev := events[n]
 			n += 1
-			dirty = true
-			if on_event(ev) {
+			ox, oy := app.mx, app.my
+			handled := on_event(ev)
+			if ev.kind != .Motion || pointer_matters(ox, oy) do dirty = true
+			if handled {
 				if len(app.pending) > 0 do run_pending()
 				urgent = true
 				break

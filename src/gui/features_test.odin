@@ -433,3 +433,19 @@ test_rrect_fast_paths :: proc(t: ^testing.T) {
 		testing.expectf(t, worst <= 2, "rad %v ring %v: off by %d", sh[0], ring, worst)
 	}
 }
+
+@(test)
+test_pointer_moves :: proc(t: ^testing.T) {
+	saved_app, saved_hot := app, hot_rects
+	defer {app = saved_app; hot_rects = saved_hot}
+	app.cwd, app.held, app.blocked, app.menu_open, app.dnd_on = "/tmp", false, false, false, false
+	hot_rects.n, hot_rects.full = 0, false
+	_ = hovering({10, 10, 100, 20}) // one button
+	app.mx, app.my = 50, 15
+	testing.expect(t, !pointer_matters(40, 15)) // still over the button
+	testing.expect(t, pointer_matters(5, 15)) // just came onto it
+	app.mx, app.my = 300, 300
+	testing.expect(t, !pointer_matters(200, 200)) // nowhere near anything
+	app.held = true
+	testing.expect(t, pointer_matters(200, 200)) // dragging follows the pointer
+}
