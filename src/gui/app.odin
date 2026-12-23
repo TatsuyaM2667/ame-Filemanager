@@ -261,6 +261,8 @@ ease_out :: proc(x: f32) -> f32 {
 stats: struct {
 	on:                     bool,
 	frames, wakeups:        int,
+	partial, unchanged:     int, // frames drawn in a rect only / not sent (nothing changed)
+	sent_px:                i64, // damaged pixels sent to the compositor
 	draw_us, since:         i64,
 }
 
@@ -269,17 +271,30 @@ stats_tick :: proc() {
 	now := ticks_ms()
 	if now - stats.since < 1000 do return
 	if stats.wakeups > 1 || stats.frames > 0 {
-		fmt.eprintfln("stats: %d frames, %d wake-ups, %.2f ms/frame", stats.frames, stats.wakeups, f64(stats.draw_us) / 1000 / f64(max(stats.frames, 1)))
+		fmt.eprintfln("stats: %d frames (%d partial, %d unchanged), %d wake-ups, %.2f ms/frame, %.1f Mpx sent",
+			stats.frames, stats.partial, stats.unchanged, stats.wakeups, f64(stats.draw_us) / 1000 / f64(max(stats.frames, 1)), f64(stats.sent_px) / 1e6)
 	}
 	stats.frames, stats.wakeups, stats.draw_us, stats.since = 0, 0, 0, now
+	stats.partial, stats.unchanged, stats.sent_px = 0, 0, 0
 }
 
 // A redraw wanted at a time (progress, spinners): one wake-up then, instead of every frame.
 redraw_at: i64
+// What those redraws cover (buffer px), so the frame can be drawn there only (damage.odin);
+// a call without a rect means the whole window.
+redraw_area: [4]i32
+redraw_whole: bool
 
-redraw_in :: proc(ms: i64) {
+redraw_in :: proc(ms: i64, r := Rect{}) {
 	t := ticks_ms() + ms
 	if redraw_at == 0 || t < redraw_at do redraw_at = t
+	if r.w <= 0 || r.h <= 0 {
+		redraw_whole = true
+		return
+	}
+	b := [4]i32{i32(math.floor(r.x)), i32(math.floor(r.y)), i32(math.ceil(r.x + r.w)), i32(math.ceil(r.y + r.h))}
+	if redraw_area[2] <= redraw_area[0] do redraw_area = b
+	else do redraw_area = {min(redraw_area[0], b[0]), min(redraw_area[1], b[1]), max(redraw_area[2], b[2]), max(redraw_area[3], b[3])}
 }
 
 when ODIN_OS == .Linux {
@@ -1566,7 +1581,7 @@ draw_header :: proc(r: Rect) {
 		right -= bs + px(2)
 		cx, cy := right + bs / 2, y + bs / 2
 		head := int(app.now * 12) % 8
-		redraw_in(84) // the next dot lights up in 1/12 s
+		redraw_in(84, {right, y, bs, bs}) // the next dot lights up in 1/12 s
 		for i in 0 ..< 8 {
 			a := f32(i) / 8 * 2 * math.PI
 			fade := u8(60 + 195 * ((8 + i - head) % 8) / 7)
@@ -2422,6 +2437,7 @@ main :: proc() {
 
 
 	dirty, urgent, starved := true, false, false
+	timer_dirty := false // only redraw_in's rects are due (a partial frame may do)
 	stats.on = os.get_env("GF_STATS", context.temp_allocator) == "1"
 	when ODIN_OS == .Linux {
 		// let the kernel batch our timer wake-ups with others' (up to 2 ms late; input isn't timed)
@@ -2466,13 +2482,22 @@ main :: proc() {
 			if !app.walking do dirty = true
 		}
 		// clicks/keys draw at once; hover/scroll wait for the compositor's frame callback
-		if dirty && (urgent || plat_can_draw()) {
+		if (dirty || timer_dirty) && (urgent || plat_can_draw()) {
 			buf, bw, bh := plat_begin()
 			starved = buf == nil
 			if buf != nil {
 				app.S = plat_scale()
-				cv = Canvas{buf.px, bw, bh, bw, {0, 0, bw, bh}}
-				redraw_at = 0 // this frame is the one asked for
+				prev := plat_last()
+				whole := [4]i32{0, 0, bw, bh}
+				// only a spinner / progress bar is due: draw inside its rect, over the frame on screen
+				limit := whole
+				partial := !dirty && !urgent && prev != nil && !redraw_whole && redraw_area[2] > redraw_area[0]
+				if partial {
+					limit = {max(redraw_area[0], 0), max(redraw_area[1], 0), min(redraw_area[2], bw), min(redraw_area[3], bh)}
+					if buf != prev do dmg_catch_up(buf.px, prev.px, bw, bw, bh, buf.seq)
+				}
+				cv = Canvas{px = buf.px, w = bw, h = bh, stride = bw, clip = limit, limit = limit}
+				redraw_at, redraw_area, redraw_whole = 0, {}, false // this frame is the one asked for
 				t0 := time.tick_now() if stats.on else {}
 				frame()
 				app.pressed, app.released, app.wheel = false, false, 0
@@ -2480,13 +2505,33 @@ main :: proc() {
 					run_pending()
 					frame()
 				}
-				plat_present(buf)
+				// what changed against the frame on screen
+				dmg: Damage
+				full := prev == nil || urgent || (buf == prev && !partial)
+				if !full {
+					if buf == prev do dmg_add(&dmg, limit) // drawn over it: no copy left to compare with
+					else if app.animating && !partial do full = true // things moving: most of it changes, skip comparing
+					else do dmg = frame_diff(buf.px, prev.px, bw, limit)
+				}
+				sent := full || dmg.n > 0
+				if sent {
+					plat_present(buf, nil if full else &dmg)
+					buf.seq = dmg_presented(dmg, full)
+				}
 				if stats.on {
 					stats.frames += 1
 					stats.draw_us += i64(time.duration_microseconds(time.tick_since(t0)))
+					if partial do stats.partial += 1
+					if !sent do stats.unchanged += 1
+					if full do stats.sent_px += i64(bw) * i64(bh)
+					else do for r in dmg.r[:dmg.n] do stats.sent_px += i64(r[2] - r[0]) * i64(r[3] - r[1])
 				}
-				dirty, urgent = false, false
-				if app.animating do dirty = true // next frame comes with the frame callback
+				dirty, urgent, timer_dirty = false, false, false
+				// next frame comes with the frame callback; none was asked for if nothing was sent
+				if app.animating {
+					if sent do dirty = true
+					else do redraw_in(16)
+				}
 				if dump_path != "" && (!app.animating || frame_no > 60) { // dump the settled frame (or give up waiting)
 					dump_frame(dump_path)
 					break
@@ -2502,7 +2547,7 @@ main :: proc() {
 		if app.toast != "" && app.toast_until > ticks_ms() do timeout = int(app.toast_until - ticks_ms()) + 10
 		// waiting for a frame callback or a buffer release: both arrive on the Wayland fd.
 		// Only if no buffer could be had, look again after a while in case a release was lost.
-		if dirty && starved && (timeout < 0 || timeout > 250) do timeout = 250
+		if (dirty || timer_dirty) && starved && (timeout < 0 || timeout > 250) do timeout = 250
 		when ODIN_OS != .Linux {
 			if len(spawned) > 0 && (timeout < 0 || timeout > 100) do timeout = 100 // reap children (no pidfd)
 		}
@@ -2511,9 +2556,15 @@ main :: proc() {
 		// and seek bar (4 fps) — lyrics scrolling and video drive their own frames
 		tick := 250 if mu.full else 80
 		if music_playing() && !mu.paused && plat_visible() && (timeout < 0 || timeout > tick) do timeout = tick
-		for deadline in ([]i64{refresh_at, other_refresh_at, rules_deadline(), project_deadline(), devices_deadline(), jump_deadline(), redraw_at}) {
+		for deadline in ([]i64{refresh_at, other_refresh_at, rules_deadline(), project_deadline(), devices_deadline(), jump_deadline()}) {
 			if deadline == 0 do continue
 			d := int(max(deadline - ticks_ms(), 0))
+			timeout = d if timeout < 0 else min(timeout, d)
+		}
+		// a wake-up for these needs the whole window; redraw_at's may need only its rect
+		other_timeout, wait_from := timeout, ticks_ms()
+		if redraw_at != 0 {
+			d := int(max(redraw_at - ticks_ms(), 0))
 			timeout = d if timeout < 0 else min(timeout, d)
 		}
 		dirs := make([dynamic]string, context.temp_allocator)
@@ -2544,13 +2595,17 @@ main :: proc() {
 			devices_changed(d)
 			if settings_changed(d) do dirty = true
 		}
-		if (reap_jobs() || reap_ops()) && app.dialog == .None do reload()
+		if reap_jobs() || reap_ops() {
+			if app.dialog == .None do reload()
+			dirty = true // the progress panel goes, the list changes
+		}
 		if term_poll() do dirty = true
 		// timeout = toast expired or retrying a busy buffer
-		if redraw || timed_out do dirty = true
+		if redraw || (timed_out && other_timeout >= 0 && ticks_ms() - wait_from >= i64(other_timeout)) do dirty = true
 		if redraw_at != 0 && ticks_ms() >= redraw_at {
 			redraw_at = 0
-			dirty = true
+			if redraw_whole do dirty = true
+			else do timer_dirty = true
 		}
 		if redraw do urgent = true // configure (e.g. move/resize): answer with a new-size buffer at once, never leave it unpainted
 		if len(events) == 0 do continue

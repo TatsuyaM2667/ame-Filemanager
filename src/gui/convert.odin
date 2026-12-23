@@ -463,7 +463,8 @@ progress_ring :: proc(r: Rect, frac: f32, label := true) {
 	cx, cy := r.x + r.w / 2, r.y + r.h / 2
 	rad := max(r.w, r.h) / 2 + px(4)
 	ring_seg(cx, cy, rad - px(3), rad, 0, 2 * math.PI, tint(30))
-	redraw_in(125 if frac <= 1 else 33) // a percentage needs a few updates a second, the spinning arc more
+	// the ring and the percentage label under it
+	redraw_in(125 if frac <= 1 else 33, {cx - rad - px(24), cy - rad - px(2), 2 * rad + px(48), 2 * rad + px(28)}) // a percentage needs a few updates a second, the spinning arc more
 	if frac <= 1 {
 		ring_seg(cx, cy, rad - px(3), rad, -math.PI / 2, -math.PI / 2 + max(frac, 0.02) * 2 * math.PI, ACCENT)
 		if !label do return

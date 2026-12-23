@@ -110,7 +110,7 @@ draw_props :: proc(W, H: f32) {
 	size_s := fmt.tprintf("%s（%d バイト）", format_size(size), size)
 	if !done {
 		size_s = strings.concatenate({size_s, " 計算中…"}, context.temp_allocator)
-		redraw_in(125)
+		redraw_in(125, r)
 	}
 	rows := make([dynamic][2]string, context.temp_allocator)
 	if !multi {

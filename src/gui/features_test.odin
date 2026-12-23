@@ -482,3 +482,63 @@ test_icon_bitmaps :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, worst <= 2, "cached icon differs by %d", worst)
 }
+
+@(test)
+test_damage :: proc(t: ^testing.T) {
+	W, H :: 200, 120
+	a := make([]u32, W * H, context.temp_allocator)
+	b := make([]u32, W * H, context.temp_allocator)
+	// identical frames: nothing to send
+	d := frame_diff(raw_data(a), raw_data(b), W, {0, 0, W, H})
+	testing.expect_value(t, d.n, 0)
+	// two changes far apart: two bands, each just around its pixels
+	a[10 * W + 30] = 1
+	a[12 * W + 50] = 1 // close rows join the first band
+	a[100 * W + 7] = 1
+	d = frame_diff(raw_data(a), raw_data(b), W, {0, 0, W, H})
+	testing.expect_value(t, d.n, 2)
+	testing.expect_value(t, d.r[0], [4]i32{30, 10, 51, 13})
+	testing.expect_value(t, d.r[1], [4]i32{7, 100, 8, 101})
+
+	// a partial frame over the frame on screen comes out the same as drawing everything
+	saved_cv := cv
+	defer cv = saved_cv
+	scene :: proc(k: int) {
+		clear_canvas(BG)
+		rrect({20, 20, 160, 80}, 12, hex(0x3584e4, 200))
+		set_clip({0, 0, 120, 120}) // a clip inside the frame must stay inside the limit
+		rrect({100, 30, 60, 30}, 6, hex(0xffffff, 60))
+		reset_clip()
+		text(30, 70, "あいう abc", 14, FG)
+		spin := Rect{140, 40, 24, 24} // the only thing that changes between frames
+		rrect(spin, 12, hex(0xe01b24 if k == 0 else 0x26a269, 220))
+	}
+	full := make([]u32, W * H, context.temp_allocator)
+	cv = Canvas{px = raw_data(b), w = W, h = H, stride = W, clip = {0, 0, W, H}}
+	scene(0) // on screen
+	cv = Canvas{px = raw_data(full), w = W, h = H, stride = W, clip = {0, 0, W, H}}
+	scene(1)
+	lim := [4]i32{140, 40, 164, 64}
+	cv = Canvas{px = raw_data(b), w = W, h = H, stride = W, clip = lim, limit = lim}
+	scene(1)
+	diffs := 0
+	for i in 0 ..< W * H do if b[i] != full[i] do diffs += 1
+	testing.expect_value(t, diffs, 0)
+
+	// catching an older buffer up copies what changed since its frame
+	old := make([]u32, W * H, context.temp_allocator)
+	cur := make([]u32, W * H, context.temp_allocator)
+	for &p in cur do p = 7
+	dd: Damage
+	dmg_presented(dd, true) // the frame old shows
+	seq0 := screen_seq
+	dmg_add(&dd, {0, 0, 10, 10})
+	dmg_presented(dd, false)
+	dd = {}
+	dmg_add(&dd, {50, 50, 60, 52})
+	dmg_presented(dd, false)
+	dmg_catch_up(raw_data(old), raw_data(cur), W, W, H, seq0)
+	testing.expect(t, old[5 * W + 5] == 7 && old[51 * W + 55] == 7 && old[30 * W + 30] == 0) // only the damage
+	dmg_catch_up(raw_data(old), raw_data(cur), W, W, H, 0) // unknown: all of it
+	testing.expect_value(t, old[30 * W + 30], 7)
+}

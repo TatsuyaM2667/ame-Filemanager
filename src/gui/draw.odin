@@ -16,7 +16,11 @@ Canvas :: struct {
 	w, h:   i32,
 	stride: i32, // in pixels
 	clip:   [4]i32, // x0, y0, x1, y1
+	limit:  [4]i32, // what this frame may touch (damage.odin); all zero = the whole canvas
 }
+
+@(private = "file")
+canvas_limit :: proc() -> [4]i32 {return cv.limit if cv.limit[2] > 0 else {0, 0, cv.w, cv.h}}
 
 cv: Canvas
 draw_alpha: u32 = 255 // global opacity for fade animations
@@ -39,23 +43,26 @@ shrink :: proc(r: Rect, d: f32) -> Rect {
 }
 
 set_clip :: proc(r: Rect) {
+	l := canvas_limit()
 	cv.clip = {
-		max(i32(math.floor(r.x)), 0),
-		max(i32(math.floor(r.y)), 0),
-		min(i32(math.ceil(r.x + r.w)), cv.w),
-		min(i32(math.ceil(r.y + r.h)), cv.h),
+		max(i32(math.floor(r.x)), l[0]),
+		max(i32(math.floor(r.y)), l[1]),
+		min(i32(math.ceil(r.x + r.w)), l[2]),
+		min(i32(math.ceil(r.y + r.h)), l[3]),
 	}
 }
 
 reset_clip :: proc() {
-	cv.clip = {0, 0, cv.w, cv.h}
+	cv.clip = canvas_limit()
 }
 
 clear_canvas :: proc(c: Color) {
 	a := u32(c.a)
 	p := a << 24 | (u32(c.r) * a / 255) << 16 | (u32(c.g) * a / 255) << 8 | u32(c.b) * a / 255
-	for y in 0 ..< cv.h {
-		row := cv.px[y * cv.stride:][:cv.w]
+	x0, x1 := cv.clip[0], cv.clip[2]
+	if x1 <= x0 do return
+	for y in cv.clip[1] ..< cv.clip[3] {
+		row := cv.px[y * cv.stride + x0:][:x1 - x0]
 		for &v in row do v = p
 	}
 }

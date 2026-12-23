@@ -443,7 +443,7 @@ draw_ops :: proc(W, H: f32) -> f32 {
 		glyph_center(cb, I_CLOSE, fs(12), FG)
 		if clicked(cb) do sync.atomic_store(&op.prog.cancel, true)
 		draw_alpha = 255
-		redraw_in(50 if total == 0 else 125) // the bar moves on its own: 8 updates/s (the shimmer 20)
+		redraw_in(50 if total == 0 else 125, r) // the bar moves on its own: 8 updates/s (the shimmer 20)
 		y -= h + px(8)
 		_ = k
 	}

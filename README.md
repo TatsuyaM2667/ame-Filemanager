@@ -109,7 +109,7 @@ so it idles at **0% CPU and about 20–35 MB of RAM** (most of it is the window'
   menu. Applied on save; `follow-ame-shell on` takes ame-shell's colors.
 - **Sharp at 125% / 150%** (Wayland fractional scaling).
 - **Smooth animations** (scrolling, folder-entry cascade, menus, dialogs, toasts) that only draw
-  while something moves, and nothing while the window is hidden.
+  while something moves, send only what changed, and nothing while the window is hidden.
 
 ## Install
 

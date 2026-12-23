@@ -176,6 +176,7 @@ Shm_Buf :: struct {
 	proxy: Proxy,
 	busy:  bool,
 	px:    [^]u32,
+	seq:   int, // the frame (damage.odin's screen_seq) its pixels show; 0 = unknown
 }
 
 @(private = "file")
@@ -223,6 +224,7 @@ W :: struct {
 	pool_size:                                    int,
 	buf_w, buf_h:                                 i32,
 	bufs:                                         [2]Shm_Buf,
+	last:                                         ^Shm_Buf, // the buffer last sent: what is on screen
 	// input
 	px, py:                                       f32,
 	serial:                                       u32,
@@ -1024,6 +1026,7 @@ make_pool :: proc(bw, bh: i32) -> bool {
 		if b.proxy != nil do wl_proxy_marshal_flags(b.proxy, 0, nil, 1, 0) // destroy
 		b = {}
 	}
+	w.last = nil
 	if w.pool != nil {
 		wl_proxy_marshal_flags(w.pool, 1, nil, 1, 0)
 		posix.munmap(w.pool_mem, uint(w.pool_size))
@@ -1069,11 +1072,17 @@ plat_begin :: proc() -> (buf: ^Shm_Buf, bw, bh: i32) {
 	if bw != w.buf_w || bh != w.buf_h {
 		if !make_pool(bw, bh) do return nil, 0, 0
 	}
+	// not the one on screen if possible: its pixels are what the new frame is compared with
+	for &b in w.bufs do if !b.busy && &b != w.last do return &b, bw, bh
 	for &b in w.bufs do if !b.busy do return &b, bw, bh
 	return nil, bw, bh
 }
 
-plat_present :: proc(b: ^Shm_Buf) {
+// The buffer holding the frame on screen (nil after a resize).
+plat_last :: proc() -> ^Shm_Buf {return w.last}
+
+// Sends the frame; d: the parts that changed (nil = all of it).
+plat_present :: proc(b: ^Shm_Buf, d: ^Damage = nil) {
 	s := w.surface
 	frac := w.viewport != nil && w.scale120 > 0
 	if ver(s) >= 3 do wl_proxy_marshal_flags(s, 8, nil, ver(s), 0, i32(1) if frac else max(w.scale, 1))
@@ -1095,8 +1104,12 @@ plat_present :: proc(b: ^Shm_Buf) {
 		w.opaque_w, w.opaque_h = ow, oh
 	}
 	wl_proxy_marshal_flags(s, 1, nil, ver(s), 0, b.proxy, i32(0), i32(0))
-	if ver(s) >= 4 do wl_proxy_marshal_flags(s, 9, nil, ver(s), 0, i32(0), i32(0), w.buf_w, w.buf_h)
-	else do wl_proxy_marshal_flags(s, 2, nil, ver(s), 0, i32(0), i32(0), w.width, w.height)
+	if ver(s) >= 4 && d != nil {
+		for r in d.r[:d.n] do wl_proxy_marshal_flags(s, 9, nil, ver(s), 0, r[0], r[1], r[2] - r[0], r[3] - r[1]) // damage_buffer
+	} else if ver(s) >= 4 {
+		wl_proxy_marshal_flags(s, 9, nil, ver(s), 0, i32(0), i32(0), w.buf_w, w.buf_h)
+	} else do wl_proxy_marshal_flags(s, 2, nil, ver(s), 0, i32(0), i32(0), w.width, w.height)
+	w.last = b
 	w.frame_cb = wl_proxy_marshal_flags(s, 3, &wl_callback_interface, ver(s), 0, rawptr(nil))
 	w.frame_cb_ms = ticks_ms()
 	listen(w.frame_cb, on_frame_done)
