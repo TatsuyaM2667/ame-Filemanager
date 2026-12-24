@@ -2038,8 +2038,8 @@ draw_dialog :: proc(W, H: f32) {
 		title, ok = "新しいフォルダー", "作成"
 		problem = name_problem(strings.trim_space(edit_str(&app.dlg_edit)))
 	case .Connect:
-		title, ok = "サーバーへ接続（SFTP）", "接続"
-		if !server_ok(strings.trim_space(edit_str(&app.dlg_edit))) do problem = "ユーザー@ホスト:/パス の形で入力してください"
+		title, ok = "サーバーへ接続（SFTP・SMB）", "接続"
+		if !server_ok(strings.trim_space(edit_str(&app.dlg_edit))) do problem = "ユーザー@ホスト:/パス か smb://ホスト/共有 の形で入力してください"
 	case .New_File:
 		title, ok = "新しいファイル", "作成"
 		problem = name_problem(strings.trim_space(edit_str(&app.dlg_edit)))

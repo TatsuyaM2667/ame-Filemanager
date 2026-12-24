@@ -599,3 +599,18 @@ test_copy_queue :: proc(t: ^testing.T) {
 	sa, _ := os.stat(root + "/dst/b.bin", context.temp_allocator)
 	testing.expect_value(t, sa.size, 80 << 20)
 }
+
+@(test)
+test_uri_servers :: proc(t: ^testing.T) {
+	testing.expect(t, server_ok("smb://nas/share"))
+	testing.expect(t, server_ok("sftp://bob@example.com/home/bob"))
+	testing.expect(t, server_ok("ftp://example.com"))
+	testing.expect(t, server_ok("bob@host:/srv")) // sshfs form still works
+	testing.expect(t, !server_ok("smb://"))
+	testing.expect(t, !server_ok("smb:///share"))
+	testing.expect(t, !server_ok("smb://-oFoo/x"))
+	testing.expect(t, !server_ok("smb://nas/a b"))
+	testing.expect(t, !server_ok("smb://nas/$(rm -rf ~)"))
+	testing.expect_value(t, server_mountpoint("smb://nas/unknown"), "") // not connected yet
+	testing.expect(t, !is_mounted(""))
+}

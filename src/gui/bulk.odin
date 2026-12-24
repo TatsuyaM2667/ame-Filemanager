@@ -91,6 +91,7 @@ bulk_plan :: proc(olds: []string, text: string, exists: proc(name: string) -> bo
 
 // The editor in the terminal panel closed.
 job_finished :: proc(ok: bool) {
+	if net_job_done(ok) do return
 	if bulk.file == "" do return
 	defer bulk_clear()
 	data, err := os.read_entire_file_from_path(bulk.file, context.temp_allocator)

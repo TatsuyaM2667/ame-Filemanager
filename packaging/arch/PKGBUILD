@@ -18,6 +18,7 @@ optdepends=('xdg-desktop-portal: be the open / save dialog of browsers and other
             'gvfs-mtp: Android phones'
             'gvfs-afc: iPhone / iPad'
             'gvfs-gphoto2: cameras'
+            'gvfs-smb: Windows / NAS shares (smb://)'
             'flatpak: Flatpak apps on the storage page'
             'pandoc: document conversion'
             'libreoffice-fresh: office → PDF'
