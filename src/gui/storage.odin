@@ -166,6 +166,11 @@ draw_storage :: proc(b: Rect) {
 	}
 	y += px(16)
 
+	// --- duplicate files (dupes.odin)
+	y = section(x, y, "重複ファイル", "")
+	y = draw_dupes(x, y, w)
+	y += px(8)
+
 	// --- apps
 	sync.mutex_lock(&pk.lock)
 	defer sync.mutex_unlock(&pk.lock)
@@ -239,7 +244,9 @@ storage_poll :: proc() -> bool {
 	@(static) seen_busy: string
 	scanning := sync.atomic_load(&pk.scanning)
 	gen, busy := cleanup_gen(), cleanup_busy()
-	changed := sunburst_poll() || scanning != seen_scan || gen != seen_clean || busy != seen_busy
+	@(static) seen_dupes: int
+	changed := sunburst_poll() || scanning != seen_scan || gen != seen_clean || busy != seen_busy || dupes_gen() != seen_dupes
+	seen_dupes = dupes_gen()
 	seen_scan, seen_clean, seen_busy = scanning, gen, busy
 	return changed
 }

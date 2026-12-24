@@ -682,3 +682,37 @@ test_frecent :: proc(t: ^testing.T) {
 	m = frecent_matches("shell", now) // gone folders are left out
 	for f in m do testing.expect(t, f.path != root + "/work/ame-shell")
 }
+
+@(test)
+test_dupes :: proc(t: ^testing.T) {
+	root :: "/tmp/ame-fm-test-dupes"
+	_ = os.remove_all(root)
+	defer _ = os.remove_all(root)
+	big := make([]u8, 2 << 20, context.temp_allocator)
+	for i in 0 ..< len(big) do big[i] = u8(i * 7)
+	other := make([]u8, 2 << 20, context.temp_allocator)
+	copy(other, big)
+	other[len(other) - 1] ~= 1 // same size, same start, differs at the end
+	_ = os.make_directory_all(root + "/a/b")
+	_ = os.make_directory_all(root + "/.hidden")
+	_ = os.write_entire_file(root + "/one.bin", big)
+	_ = os.write_entire_file(root + "/a/b/two.bin", big)
+	_ = os.write_entire_file(root + "/.hidden/three.bin", big) // hidden folders are skipped
+	_ = os.write_entire_file(root + "/a/near.bin", other)
+	_ = os.write_entire_file_from_string(root + "/small1", "x")
+	_ = os.write_entire_file_from_string(root + "/small2", "x") // under 1 MB: not looked at
+	cancel := false
+	files := 0
+	groups := find_dupes(root, &cancel, &files)
+	defer {
+		for g in groups {for p in g.paths do delete(p); delete(g.paths)}
+		delete(groups)
+	}
+	testing.expect_value(t, len(groups), 1)
+	if len(groups) == 1 {
+		testing.expect_value(t, len(groups[0].paths), 2)
+		testing.expect_value(t, groups[0].paths[0], root + "/a/b/two.bin")
+		testing.expect_value(t, groups[0].paths[1], root + "/one.bin")
+	}
+	testing.expect_value(t, files, 5)
+}

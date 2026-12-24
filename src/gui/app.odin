@@ -88,7 +88,7 @@ Act :: enum {
 	Open_Menu, Open_With_Menu, Open_With, Folder_Sizes, Compare, Connect,
 	Lang_Filter_Menu, Lang_Filter,
 	Palette, Term_Panel, Bulk_Rename, Settings, Type_Mode, Custom_Action, Arc_Extract,
-	Versions, Restore_Version,
+	Versions, Restore_Version, Reveal,
 }
 
 Pending :: struct {
@@ -909,6 +909,7 @@ run_pending :: proc() {
 			}
 		case .Home:      go_to(app.home)
 		case .Navigate:  if p.s != app.cwd do go_to(p.s)
+		case .Reveal:    go_to(filepath.dir(p.s), .Push, filepath.base(p.s)) // its folder, with it selected
 		case .Path_Edit:
 			edit_set(&app.path_edit, app.cwd, true)
 			app.edit_focus = .Path
