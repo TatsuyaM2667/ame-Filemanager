@@ -26,9 +26,9 @@ import gf "../core"
 begin_new_file :: proc() {
 	if in_trash() || is_tag_view() do return
 	app.dialog = .New_File
-	edit_set(&app.dlg_edit, "新しいテキスト.txt")
+	edit_set(&app.dlg_edit, tr("新しいテキスト.txt"))
 	app.dlg_edit.anchor = 0
-	app.dlg_edit.cur = len("新しいテキスト") // name selected, extension kept
+	app.dlg_edit.cur = len(tr("新しいテキスト")) // name selected, extension kept
 	app.edit_focus = .Dialog
 }
 
@@ -38,7 +38,7 @@ new_file_ok :: proc() {
 	path := full_path(name)
 	fd := posix.open(strings.clone_to_cstring(path, context.temp_allocator), {.WRONLY, .CREAT, .EXCL, .CLOEXEC}, {.IRUSR, .IWUSR, .IRGRP, .IROTH})
 	if fd < 0 {
-		toastf("ファイルを作成できません")
+		toastf(tr("ファイルを作成できません"))
 		return
 	}
 	posix.close(fd)
@@ -96,7 +96,7 @@ select_pattern_ok :: proc() {
 		app.focus, app.anchor = first, first
 		ensure_visible(first)
 	}
-	toastf("%d 個を選択しました", n)
+	toastf(tr("%d 個を選択しました"), n)
 }
 
 // ---------------------------------------------------------------------------
@@ -113,21 +113,21 @@ stamp :: proc() -> string {
 paste_as_file :: proc() -> bool {
 	if in_trash() || is_tag_view() do return false
 	data := plat_get_clipboard_image()
-	label, ext := "貼り付けた画像", ".png"
+	label, ext := tr("貼り付けた画像"), ".png"
 	if len(data) == 0 {
 		text := plat_get_clipboard_text()
 		if strings.trim_space(text) == "" do return false
 		data = transmute([]u8)text
-		label, ext = "貼り付けたテキスト", ".txt"
+		label, ext = tr("貼り付けたテキスト"), ".txt"
 	}
 	path := unique_dest(app.cwd, strings.concatenate({label, " ", stamp(), ext}, context.temp_allocator))
 	if err := os.write_entire_file(path, data); err != nil {
-		toastf("保存できません")
+		toastf(tr("保存できません"))
 		return true
 	}
 	push_undo(.Copy, {{"", path}}) // undo moves it to the trash
 	select_after_reload(filepath.base(path))
-	toastf("「%s」として保存しました", filepath.base(path))
+	toastf(tr("「%s」として保存しました"), filepath.base(path))
 	return true
 }
 
@@ -229,7 +229,7 @@ draw_free_space :: proc(w, H: f32) {
 	r := Rect{0, H - px(52), w, px(52)}
 	fill(r, hex(0x0b0f1a, 200))
 	fill({px(12), r.y, w - px(24), 1}, LINE)
-	label := fmt.tprintf("空き %s / %s", format_size(i64(space.free)), format_size(i64(space.total)))
+	label := fmt.tprintf(tr("空き %s / %s"), format_size(i64(space.free)), format_size(i64(space.total)))
 	text(px(18), r.y + px(22), label, fs(12), DIM)
 	used := 1 - f32(f64(space.free) / f64(space.total))
 	bar := Rect{px(18), r.y + px(32), w - px(36), px(6)}
@@ -376,7 +376,7 @@ folder_sizes_start :: proc() {
 	if len(fs_job.paths) == 0 do return
 	sync.atomic_store(&fs_job.running, true)
 	fs_job.th = thread.create_and_start(fs_worker)
-	toastf("%d 個のフォルダーのサイズを計算しています…", len(fs_job.paths))
+	toastf(tr("%d 個のフォルダーのサイズを計算しています…"), len(fs_job.paths))
 }
 
 folder_sizes_running :: proc() -> bool {return sync.atomic_load(&fs_job.running)}
@@ -397,7 +397,7 @@ folder_sizes_poll :: proc() -> bool {
 	fs_job.th = nil
 	total: i64
 	for _, n in fs_job.results do total += n
-	toastf("%d 個のフォルダー、合計 %s", len(fs_job.results), format_size(total))
+	toastf(tr("%d 個のフォルダー、合計 %s"), len(fs_job.results), format_size(total))
 	return true
 }
 
@@ -439,14 +439,14 @@ looks_text :: proc(path: string) -> bool {
 compare_selected :: proc() {
 	sel := selection()
 	if len(sel) != 2 || app.entries[sel[0]].is_dir || app.entries[sel[1]].is_dir {
-		toastf("比較するファイルを 2 つ選んでください")
+		toastf(tr("比較するファイルを 2 つ選んでください"))
 		return
 	}
 	ea, eb := app.entries[sel[0]], app.entries[sel[1]]
 	a, b := full_path(ea.name), full_path(eb.name)
 	same, first, ok := files_equal(a, b)
 	if !ok {
-		toastf("ファイルを読めません")
+		toastf(tr("ファイルを読めません"))
 		return
 	}
 	report: string
@@ -458,7 +458,7 @@ compare_selected :: proc() {
 		_, out, _, _ := os.process_exec({command = {"diff", "-u", "-L", filepath.base(ea.name), "-L", filepath.base(eb.name), "--", a, b}}, context.temp_allocator)
 		report, is_diff = string(out), true // diff exits 1 when the files differ: that's the normal case here
 	case:
-		report = fmt.tprintf("内容が異なります（%d バイト目から）。\n\n%s: %s\n%s: %s", first + 1, filepath.base(ea.name), format_size(ea.size), filepath.base(eb.name), format_size(eb.size))
+		report = fmt.tprintf(tr("内容が異なります（%d バイト目から）。\n\n%s: %s\n%s: %s"), first + 1, filepath.base(ea.name), format_size(ea.size), filepath.base(eb.name), format_size(eb.size))
 	}
 	for vi, k in app.view do if vi == sel[0] {preview_open(k); break}
 	if !pv.open do return

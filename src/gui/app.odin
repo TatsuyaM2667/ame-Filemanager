@@ -338,13 +338,13 @@ progress :: proc(t0, dur: f32) -> f32 {
 
 status_text :: proc(st: gf.OperationStatus) -> string {
 	#partial switch st {
-	case .ErrorNotFound:   return "見つかりません"
-	case .ErrorPermission: return "権限がありません"
-	case .ErrorExists:     return "同じ名前のアイテムが既にあります"
-	case .ErrorIO:         return "入出力エラー"
-	case .ErrorInvalidPath: return "不正なパスです"
+	case .ErrorNotFound:   return tr("見つかりません")
+	case .ErrorPermission: return tr("権限がありません")
+	case .ErrorExists:     return tr("同じ名前のアイテムが既にあります")
+	case .ErrorIO:         return tr("入出力エラー")
+	case .ErrorInvalidPath: return tr("不正なパスです")
 	}
-	return "エラー"
+	return tr("エラー")
 }
 
 // ---------------------------------------------------------------------------
@@ -404,7 +404,7 @@ load :: proc(path: string) -> bool {
 	}
 	infos, err := os.read_all_directory_by_path(path, context.temp_allocator)
 	if err != nil {
-		toastf("「%s」を開けません", filepath.base(path))
+		toastf(tr("「%s」を開けません"), filepath.base(path))
 		return false
 	}
 	virtual.arena_free_all(&app.listing)
@@ -587,7 +587,7 @@ clear_sel :: proc() {
 }
 
 format_size :: proc(size: i64) -> string {
-	if size < 1000 do return fmt.tprintf("%d バイト", size)
+	if size < 1000 do return fmt.tprintf(tr("%d バイト"), size)
 	units := [?]string{"kB", "MB", "GB", "TB"}
 	v := f64(size) / 1000
 	u := 0
@@ -604,9 +604,9 @@ format_time :: proc(t: i64) -> string {
 	tm := libc.localtime(&tt)^
 	nt := libc.localtime(&now)^
 	if tm.tm_year == nt.tm_year && tm.tm_yday == nt.tm_yday do return fmt.tprintf("%02d:%02d", tm.tm_hour, tm.tm_min)
-	if tm.tm_year == nt.tm_year && tm.tm_yday == nt.tm_yday - 1 do return fmt.tprintf("昨日 %02d:%02d", tm.tm_hour, tm.tm_min)
-	if tm.tm_year == nt.tm_year do return fmt.tprintf("%d月%d日", tm.tm_mon + 1, tm.tm_mday)
-	return fmt.tprintf("%d年%d月%d日", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday)
+	if tm.tm_year == nt.tm_year && tm.tm_yday == nt.tm_yday - 1 do return fmt.tprintf(tr("昨日 %02d:%02d"), tm.tm_hour, tm.tm_min)
+	if tm.tm_year == nt.tm_year do return fmt.tprintf(tr("%d月%d日"), tm.tm_mon + 1, tm.tm_mday)
+	return fmt.tprintf(tr("%d年%d月%d日"), tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday)
 }
 
 place_icon_for :: proc(path: string) -> rune {
@@ -625,7 +625,7 @@ unique_dest :: proc(dir, name: string) -> string {
 	if strings.has_prefix(name, ".") && ext == name do stem, ext = name, ""
 	if os.is_dir(dst) do stem, ext = name, "" // folders have no extension: "R-4.5.1 (コピー)", not "R-4.5 (コピー).1"
 	for n := 1; ; n += 1 {
-		label := "(コピー)" if n == 1 else fmt.tprintf("(コピー %d)", n)
+		label := tr("(コピー)") if n == 1 else fmt.tprintf(tr("(コピー %d)"), n)
 		dst, _ = filepath.join({dir, fmt.tprintf("%s %s%s", stem, label, ext)}, context.temp_allocator)
 		if !os.exists(dst) do return dst
 	}
@@ -640,7 +640,7 @@ do_paste :: proc() {
 		if ext, ext_cut, ok := plat_get_clipboard_files(); ok do srcs, cut, external = ext[:], ext_cut, true
 	}
 	if len(srcs) == 0 {
-		if !paste_as_file() do toastf("クリップボードは空です")
+		if !paste_as_file() do toastf(tr("クリップボードは空です"))
 		return
 	}
 	start_op(srcs, app.cwd, cut) // background, with progress + cancel
@@ -659,8 +659,8 @@ clip_selection :: proc(cut: bool) {
 	app.clip_cut = cut
 	plat_set_clipboard_files(app.clip[:], cut)
 	n := len(sel)
-	if n == 1 do toastf("「%s」を%sしました", app.entries[sel[0]].name, "切り取り" if cut else "コピー")
-	else do toastf("%d 個のアイテムを%sしました", n, "切り取り" if cut else "コピー")
+	if n == 1 do toastf(tr("「%s」を切り取りました") if cut else tr("「%s」をコピーしました"), app.entries[sel[0]].name)
+	else do toastf(tr("%d 個のアイテムを切り取りました") if cut else tr("%d 個のアイテムをコピーしました"), n)
 }
 
 do_trash :: proc() {
@@ -688,8 +688,8 @@ trash_paths :: proc(paths: []string) {
 	}
 	if len(undo) > 0 do push_undo(.Trash, undo[:])
 	reload()
-	if failed > 0 do toastf("%d 個はゴミ箱へ移動できませんでした（Shift+Delete で完全に削除できます）", failed)
-	else if n == 1 do toast_undo(strings.concatenate({"「", last, "」をゴミ箱へ移動しました"}, context.temp_allocator))
+	if failed > 0 do toastf(tr("%d 個はゴミ箱へ移動できませんでした（Shift+Delete で完全に削除できます）"), failed)
+	else if n == 1 do toast_undo(fmt.tprintf(tr("「%s」をゴミ箱へ移動しました"), last))
 	else do toast_undo(fmt_items(n, "ゴミ箱へ移動しました"))
 }
 
@@ -701,7 +701,7 @@ do_delete :: proc() {
 		if st != .Success do failed += 1
 	}
 	reload()
-	if failed > 0 do toastf("%d 個のアイテムを削除できませんでした", failed)
+	if failed > 0 do toastf(tr("%d 個のアイテムを削除できませんでした"), failed)
 }
 
 do_restore :: proc() {
@@ -710,7 +710,7 @@ do_restore :: proc() {
 		if gf.restore_from_trash(app.entries[vi].name) != .Success do failed += 1
 	}
 	reload()
-	if failed > 0 do toastf("%d 個のアイテムを元に戻せませんでした（元の場所に同名のアイテムがあります）", failed)
+	if failed > 0 do toastf(tr("%d 個のアイテムを元に戻せませんでした（元の場所に同名のアイテムがあります）"), failed)
 }
 
 open_entry :: proc(vi: int) {
@@ -739,7 +739,7 @@ open_entry :: proc(vi: int) {
 	if viewer_handles(e) {
 		for v, k in app.view do if v == vi {preview_open(k); return} // built-in viewer
 	}
-	if spawn({"xdg-open", p}) == 0 do toastf("「%s」を開けません", e.name)
+	if spawn({"xdg-open", p}) == 0 do toastf(tr("「%s」を開けません"), e.name)
 }
 
 open_terminal :: proc() {
@@ -751,7 +751,7 @@ open_terminal :: proc() {
 		if t == "" do continue
 		if spawn({t}, app.cwd) != 0 do return
 	}
-	toastf("端末が見つかりません")
+	toastf(tr("端末が見つかりません"))
 }
 
 name_problem :: proc(name: string, allow := "", dir := "") -> string {
@@ -785,7 +785,7 @@ dialog_ok :: proc() {
 		if dir != "" do name, _ = filepath.join({dir, name}, context.temp_allocator)
 		if name != old {
 			if st := gf.rename_path(full_path(old), full_path(name)); st != .Success {
-				toastf("名前を変更できません: %s", status_text(st))
+				toastf(tr("名前を変更できません: %s"), status_text(st))
 				return
 			}
 			push_undo(.Rename, {{full_path(old), full_path(name)}})
@@ -803,7 +803,7 @@ dialog_ok :: proc() {
 		name := strings.trim_space(edit_str(&app.dlg_edit))
 		if name_problem(name) != "" do return
 		if st := gf.create_directory(full_path(name)); st != .Success {
-			toastf("フォルダーを作成できません: %s", status_text(st))
+			toastf(tr("フォルダーを作成できません: %s"), status_text(st))
 			return
 		}
 		push_undo(.Mkdir, {{"", full_path(name)}})
@@ -826,7 +826,7 @@ dialog_ok :: proc() {
 		do_delete()
 	case .Confirm_Empty_Trash:
 		app.dialog = .None
-		if gf.empty_trash() != .Success do toastf("一部のアイテムを削除できませんでした")
+		if gf.empty_trash() != .Success do toastf(tr("一部のアイテムを削除できませんでした"))
 		if in_trash() do reload()
 	case .Batch_Rename:
 		batch_apply()
@@ -866,7 +866,7 @@ begin_rename :: proc() {
 begin_mkdir :: proc() {
 	if in_trash() || is_tag_view() do return
 	app.dialog = .Mkdir
-	edit_set(&app.dlg_edit, "名称未設定フォルダー", true)
+	edit_set(&app.dlg_edit, tr("名称未設定フォルダー"), true)
 	app.edit_focus = .Dialog
 }
 
@@ -875,7 +875,7 @@ run_pending :: proc() {
 		p := pop_front(&app.pending)
 		// inside an archive only reading works; 取り出す gets things out
 		if in_archive() && p.act in ARC_BLOCKED {
-			toastf("圧縮ファイルの中では使えません（「取り出す」で外に出せます）")
+			toastf(tr("圧縮ファイルの中では使えません（「取り出す」で外に出せます）"))
 			continue
 		}
 		switch p.act {
@@ -970,7 +970,7 @@ run_pending :: proc() {
 		case .Restore_Version: if p.i >= 0 && p.i < len(versions) do restore_version(versions[p.i], versions_of)
 		case .Type_Mode:
 			cfg.type_jump = !cfg.type_jump
-			toastf("文字を打つと: %s（config.ame の input { type-to } で既定を変えられます）", "名前へ移動" if cfg.type_jump else "検索")
+			toastf(tr("文字を打つと: %s（config.ame の input { type-to } で既定を変えられます）"), tr("名前へ移動") if cfg.type_jump else tr("検索"))
 		case .Connect:      begin_connect()
 		case .Group_Menu: open_group_menu()
 		case .Sort_By:
@@ -978,7 +978,7 @@ run_pending :: proc() {
 			app.sort_desc = app.sort == .Modified || app.sort == .Created || app.sort == .Accessed || app.sort == .Size // newest / biggest first
 			refilter()
 			remember_sort()
-			toastf("%sで並べ替え（%s）", SORT_NAMES[app.sort], "降順" if app.sort_desc else "昇順")
+			toastf(tr("%sで並べ替え（%s）"), tr(SORT_NAMES[app.sort]), tr("降順") if app.sort_desc else tr("昇順"))
 		case .Sort_Dir:
 			app.sort_desc = !app.sort_desc
 			refilter()
@@ -1161,7 +1161,7 @@ open_menu :: proc(vi: int, main_menu: bool) {
 		if is_music_folder() do add("すべて再生", .Play_All)
 		add_actions(true)
 		sep()
-		if r := rule_for(app.cwd); r != nil do add(fmt.tprintf("自動変換を停止（→ %s）", r.target.label), .Unrule)
+		if r := rule_for(app.cwd); r != nil do add(fmt.tprintf(tr("自動変換を停止（→ %s）"), tr(r.target.label)), .Unrule)
 		else do add("自動変換を設定…", .Rule)
 	}
 	if vi == -2 && menu_tag_id >= 0 {
@@ -1301,23 +1301,23 @@ draw_edit :: proc(e: ^Edit, r: Rect, focused: bool, icon: rune = 0) {
 	}
 	inner := Rect{x, r.y, r.x + r.w - px(10) - x, r.h}
 	s := edit_str(e)
-	cur_x := f32(text_width(s[:e.cur], size)) + f32(text_width(e.pre, size))
+	cur_x := f32(text_width_raw(s[:e.cur], size)) + f32(text_width_raw(e.pre, size))
 	off := max(0, cur_x - inner.w + px(2))
 	set_clip(inner)
 	tx := inner.x - off
 	bl := baseline(r, size)
 	if e.cur != e.anchor {
 		a, b := min(e.cur, e.anchor), max(e.cur, e.anchor)
-		sx := tx + f32(text_width(s[:a], size))
-		fill({sx, r.y + px(7), f32(text_width(s[a:b], size)), r.h - px(14)}, with_alpha(ACCENT, 110))
+		sx := tx + f32(text_width_raw(s[:a], size))
+		fill({sx, r.y + px(7), f32(text_width_raw(s[a:b], size)), r.h - px(14)}, with_alpha(ACCENT, 110))
 	}
-	w := text(tx, bl, s[:e.cur], size, FG)
+	w := text_raw(tx, bl, s[:e.cur], size, FG)
 	if e.pre != "" {
-		pw := text(tx + w, bl, e.pre, size, FG)
+		pw := text_raw(tx + w, bl, e.pre, size, FG)
 		fill({tx + w, bl + px(2), pw, px(1)}, FG)
 		w += pw
 	}
-	text(tx + w, bl, s[e.cur:], size, FG)
+	text_raw(tx + w, bl, s[e.cur:], size, FG)
 	if focused do fill({tx + cur_x, r.y + px(8), px(1.5), r.h - px(16)}, FG)
 	reset_clip()
 	if focused {
@@ -1384,6 +1384,7 @@ text_button :: proc(r: Rect, label: string, style := 0) -> bool {
 }
 
 ellipsize :: proc(s: string, size: i32, maxw: f32, bold := false, middle := false) -> string {
+	s := tr(s)
 	if f32(text_width(s, size, bold)) <= maxw do return s
 	ell := f32(text_width("…", size, bold))
 	if middle {
@@ -1871,7 +1872,7 @@ draw_body :: proc() {
 				if n, ok := folder_size_of(full_path(e.name)); ok do sz = format_size(n)
 				else {
 					c := dir_count(full_path(e.name))
-					sz = "—" if c < 0 else fmt.tprintf("%d 個", c)
+					sz = "—" if c < 0 else fmt.tprintf(tr("%d 個"), c)
 				}
 			}
 			sx := r.x + r.w - date_w - px(16) - f32(text_width(sz, size))
@@ -1920,7 +1921,7 @@ draw_body :: proc() {
 	set_clip(b)
 	body_drop(b)
 	if app.lang_filter != "" { // "Odin のみ ×": what is hidden, and how to show it again
-		label := strings.concatenate({app.lang_filter, " のみ"}, context.temp_allocator)
+		label := fmt.tprintf(tr("%s のみ"), app.lang_filter)
 		tw := f32(text_width(label, fs(12), true))
 		pill := Rect{b.x + px(12), b.y + b.h - px(42), tw + px(52), px(30)}
 		rrect({pill.x, pill.y + px(2), pill.w, pill.h}, pill.h / 2, hex(0x000000, 60))
@@ -1998,13 +1999,13 @@ draw_floating_bar :: proc(b: Rect) {
 	msg: string
 	if len(sel) == 1 {
 		e := app.entries[sel[0]]
-		msg = fmt.tprintf("「%s」を選択しました", ellipsize(e.name, fs(13), px(260)))
+		msg = fmt.tprintf(tr("「%s」を選択しました"), ellipsize(e.name, fs(13), px(260)))
 		if !e.is_dir do msg = fmt.tprintf("%s (%s)", msg, format_size(e.size))
 	} else {
 		total: i64
 		files := 0
 		for vi in sel do if !app.entries[vi].is_dir {total += app.entries[vi].size; files += 1}
-		msg = fmt.tprintf("%d 個のアイテムを選択しました", len(sel))
+		msg = fmt.tprintf(tr("%d 個のアイテムを選択しました"), len(sel))
 		if files > 0 do msg = fmt.tprintf("%s (%s)", msg, format_size(total))
 	}
 	size := fs(13)
@@ -2056,8 +2057,8 @@ draw_dialog :: proc(W, H: f32) {
 		for vi in app.view do if pattern_matches(pat, app.entries[vi].name) do hits += 1
 		if pat != "" && hits == 0 do problem = "一致するものがありません"
 	case .Confirm_Delete:
-		if n == 1 do title = fmt.tprintf("「%s」を完全に削除しますか？", ellipsize(app.entries[selection()[0]].name, fs(14), px(200)))
-		else do title = fmt.tprintf("%d 個のアイテムを完全に削除しますか？", n)
+		if n == 1 do title = fmt.tprintf(tr("「%s」を完全に削除しますか？"), ellipsize(app.entries[selection()[0]].name, fs(14), px(200)))
+		else do title = fmt.tprintf(tr("%d 個のアイテムを完全に削除しますか？"), n)
 		body, ok, style = "完全に削除したアイテムは元に戻せません。", "削除", 2
 	case .Confirm_Empty_Trash:
 		title = "ゴミ箱を空にしますか？"
@@ -2069,7 +2070,7 @@ draw_dialog :: proc(W, H: f32) {
 		title, body = cleanup_text()
 		ok, style = "削除", 2
 	case .Overwrite:
-		title = fmt.tprintf("「%s」は既にあります。上書きしますか？", filepath.base(chooser.overwrite))
+		title = fmt.tprintf(tr("「%s」は既にあります。上書きしますか？"), filepath.base(chooser.overwrite))
 		body, ok, style = "今の内容は置き換えられます。", "上書き", 2
 	case .None, .Props, .Batch_Rename, .Tag_Edit, .Tag_Pick, .Palette, .Conflict: // drawn elsewhere
 	}
@@ -2896,6 +2897,6 @@ copy_path :: proc() {
 		append(&paths, app.cwd)
 	}
 	plat_set_clipboard_text(strings.join(paths[:], "\n", context.temp_allocator))
-	if len(paths) == 1 do toastf("パスをコピーしました: %s", paths[0])
-	else do toastf("%d 個のパスをコピーしました", len(paths))
+	if len(paths) == 1 do toastf(tr("パスをコピーしました: %s"), paths[0])
+	else do toastf(tr("%d 個のパスをコピーしました"), len(paths))
 }

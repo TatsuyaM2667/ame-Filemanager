@@ -95,7 +95,7 @@ extract :: proc(vi: int) {
 	if tool != "" {
 		// gzip/xz/... -d -k writes the file next to the archive and keeps the original
 		if os.exists(full_path(stem)) {
-			toastf("「%s」は既にあります", stem)
+			toastf(tr("「%s」は既にあります"), stem)
 			delete(job.label)
 			return
 		}
@@ -104,7 +104,7 @@ extract :: proc(vi: int) {
 	} else {
 		dest := unique_dest(app.cwd, stem)
 		if os.make_directory(dest) != nil {
-			toastf("展開先フォルダーを作成できません")
+			toastf(tr("展開先フォルダーを作成できません"))
 			delete(job.label)
 			return
 		}
@@ -112,14 +112,14 @@ extract :: proc(vi: int) {
 		job.pid = spawn({"bsdtar", "-xf", src, "-C", dest})
 	}
 	if job.pid == 0 {
-		toastf("展開ツールを起動できません（bsdtar / %s が必要です）", tool if tool != "" else "libarchive")
+		toastf(tr("展開ツールを起動できません（bsdtar / %s が必要です）"), tool if tool != "" else "libarchive")
 		delete(job.label)
 		delete(job.dest)
 		if job.dest != "" do os.remove(job.dest)
 		return
 	}
 	append(&jobs, job)
-	toastf("「%s」を展開しています…", name)
+	toastf(tr("「%s」を展開しています…"), name)
 }
 
 compress :: proc(out_name: string) {
@@ -129,11 +129,11 @@ compress :: proc(out_name: string) {
 	if len(names) == 5 do return
 	pid := spawn(names[:], app.cwd) // -a: format from the extension (.zip, .tar.gz, .tar.xz, .7z ...)
 	if pid == 0 {
-		toastf("bsdtar を起動できません")
+		toastf(tr("bsdtar を起動できません"))
 		return
 	}
 	append(&jobs, Job{pid = pid, kind = .Compress, label = strings.clone(out_name)})
-	toastf("「%s」を作成しています…", out_name)
+	toastf(tr("「%s」を作成しています…"), out_name)
 }
 
 // After extracting into "<stem>/", a lone top-level entry is moved up so
@@ -174,23 +174,23 @@ reap_jobs :: proc() -> bool {
 			case .Extract:
 				if ok do flatten(j.dest)
 				else do os.remove(j.dest) // only removes it if nothing was extracted
-				if ok do toastf("「%s」を展開しました", j.label)
-				else do toastf("「%s」を展開できませんでした", j.label)
+				if ok do toastf(tr("「%s」を展開しました"), j.label)
+				else do toastf(tr("「%s」を展開できませんでした"), j.label)
 			case .Decompress:
-				if ok do toastf("「%s」を展開しました", j.label)
-				else do toastf("「%s」を展開できませんでした", j.label)
+				if ok do toastf(tr("「%s」を展開しました"), j.label)
+				else do toastf(tr("「%s」を展開できませんでした"), j.label)
 			case .Net_Mount:
 				net_mount_done(j, ok)
 			case .Uninstall:
 				uninstall_done(j.label, ok)
 			case .Cleanup:
 				if is_storage_view() do cleanup_open() // measure again
-				toastf("「%s」を片付けました", j.label)
+				toastf(tr("「%s」を片付けました"), j.label)
 			case .Mount:
 				phone := is_gvfs_uri(j.src)
-				if !ok && phone && j.dest != "eject" do toastf("「%s」に接続できません。ロックを解除し、USB の用途を「ファイル転送」に（iPhone は「信頼」を選択）してください", j.label)
-				else if !ok do toastf("「%s」を%sできませんでした", j.label, "取り出し" if j.dest == "eject" else "マウント")
-				else if j.dest == "eject" do toastf("「%s」を取り外せます", j.label)
+				if !ok && phone && j.dest != "eject" do toastf(tr("「%s」に接続できません。ロックを解除し、USB の用途を「ファイル転送」に（iPhone は「信頼」を選択）してください"), j.label)
+				else if !ok do toastf(tr("「%s」を取り出しできませんでした") if j.dest == "eject" else tr("「%s」をマウントできませんでした"), j.label)
+				else if j.dest == "eject" do toastf(tr("「%s」を取り外せます"), j.label)
 				refresh_devices()
 				if ok && j.dest != "eject" do for d in devices do if d.label == j.label && d.path != "" {go_to(d.path); break} // open what was just connected
 			case .Thumb:
@@ -200,8 +200,8 @@ reap_jobs :: proc() -> bool {
 			case .Compress, .Convert:
 				// the output name was new (unique_dest), so a failed run's leftover is ours to remove
 				if !ok && j.kind == .Convert do os.remove(j.dest)
-				if ok do toastf("「%s」を作成しました", j.label)
-				else do toastf("「%s」を作成できませんでした", j.label)
+				if ok do toastf(tr("「%s」を作成しました"), j.label)
+				else do toastf(tr("「%s」を作成できませんでした"), j.label)
 			}
 			if j.kind != .Thumb && j.kind != .Mount do done = true // these don't change the listing
 			free_job(j)

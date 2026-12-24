@@ -101,7 +101,7 @@ chooser_accept :: proc() {
 	case .Save:
 		name := strings.trim_space(edit_str(&chooser.name))
 		if name == "" || strings.contains_rune(name, '/') || is_tag_view() {
-			toastf("保存する名前を入力してください")
+			toastf(tr("保存する名前を入力してください"))
 			return
 		}
 		path, _ := filepath.join({app.cwd, name}, context.temp_allocator)
@@ -189,7 +189,7 @@ draw_chooser_bar :: proc(r: Rect) {
 		sel := selection()
 		if len(sel) > 0 {
 			label = filepath.base(app.entries[sel[0]].name)
-			if len(sel) > 1 do label = fmt.tprintf("%d 個のファイル", len(sel))
+			if len(sel) > 1 do label = fmt.tprintf(tr("%d 個のファイル"), len(sel))
 		}
 		text(x, baseline({x, y, 0, px(36)}, fs(14)), ellipsize(label, fs(14), limit, true), fs(14), FG, true)
 	case .Off:

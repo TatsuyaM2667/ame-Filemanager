@@ -210,7 +210,7 @@ load_content :: proc(e: Entry) {
 	}
 	set_text(hex_dump(buf[:min(n, 16384)]))
 	delete(pv.info)
-	pv.info = strings.concatenate({format_size(e.size), "  ·  バイナリ（先頭 16 KB）"})
+	pv.info = strings.concatenate({format_size(e.size), tr("  ·  バイナリ（先頭 16 KB）")})
 }
 
 // ---------------------------------------------------------------------------
@@ -294,7 +294,7 @@ v_toggle :: proc() {
 // ---------------------------------------------------------------------------
 
 fmt_count :: proc(n: int) -> string {
-	return n == 0 ? "空のフォルダー" : strings.concatenate({itoa(n), " 個のアイテム"}, context.temp_allocator)
+	return n == 0 ? tr("空のフォルダー") : fmt.tprintf(tr("%d 個のアイテム"), n)
 }
 
 @(private = "file")
@@ -538,7 +538,7 @@ draw_preview :: proc(W, H: f32) {
 		size := fs(14)
 		info := pv.info
 		if pv.mode == .Image && pv.img != nil do info = strings.concatenate({info, "  ·  ", itoa(pv.img_w), "×", itoa(pv.img_h)}, context.temp_allocator)
-		if pv.mode == .Pdf do info = strings.concatenate({info, "  ·  ", itoa(pv.page + 1), " / ", itoa(pv.pages), " ページ"}, context.temp_allocator)
+		if pv.mode == .Pdf do info = strings.concatenate({info, "  ·  ", itoa(pv.page + 1), " / ", itoa(pv.pages), tr(" ページ")}, context.temp_allocator)
 		if pv.zoom > 1.001 do info = strings.concatenate({info, "  ·  ", itoa(int(pv.zoom * 100 + 0.5)), "%"}, context.temp_allocator)
 		bx := cr.x + cr.w
 		ext := Rect{bx - px(36), cr.y + (cr.h - px(32)) / 2, px(32), px(32)}

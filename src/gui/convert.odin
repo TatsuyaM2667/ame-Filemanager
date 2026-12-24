@@ -147,7 +147,7 @@ slice_of :: proc(a: []string) -> []string {
 // Starts one conversion (or back-face tool) job per file; output goes next to each source.
 convert_files :: proc(t: Target, names: []string) {
 	if t.tool == "zip_all" {
-		compress(filepath.base(unique_dest(app.cwd, "アーカイブ.zip")))
+		compress(filepath.base(unique_dest(app.cwd, tr("アーカイブ.zip"))))
 		return
 	}
 	started := 0
@@ -158,13 +158,13 @@ convert_files :: proc(t: Target, names: []string) {
 		if out_ext == "" do out_ext = "png" if ext == "heic" || ext == "heif" else ext // ffmpeg can't write HEIC
 		src := name if filepath.is_abs(name) else full_path(name)
 		dir := filepath.dir(src)
-		base := strings.concatenate({filepath.base(stem), t.suffix, ".", out_ext}, context.temp_allocator)
+		base := strings.concatenate({filepath.base(stem), tr(t.suffix), ".", out_ext}, context.temp_allocator)
 		dst := unique_dest(dir, base)
 		if t.tool == "soffice" {
 			// LibreOffice picks the output name itself: never let it overwrite
 			dst, _ = filepath.join({dir, base}, context.temp_allocator)
 			if os.exists(dst) {
-				toastf("「%s」は既にあります", filepath.base(dst))
+				toastf(tr("「%s」は既にあります"), filepath.base(dst))
 				continue
 			}
 		}
@@ -184,8 +184,8 @@ convert_files :: proc(t: Target, names: []string) {
 		append(&jobs, job)
 		started += 1
 	}
-	if started == 1 do toastf("%s を実行しています…", t.label)
-	else if started > 1 do toastf("%d 個のファイルに「%s」を実行しています…", started, t.label)
+	if started == 1 do toastf(tr("%s を実行しています…"), tr(t.label))
+	else if started > 1 do toastf(tr("%d 個のファイルに「%s」を実行しています…"), started, tr(t.label))
 }
 
 @(private = "file") tmp_seq: int
@@ -438,7 +438,7 @@ draw_donut :: proc() {
 	tw := f32(text_width(center, size, true))
 	text(cx - tw / 2, cy + px(1), center, size, FG, true)
 	sub := "このフォルダー" if dn.rule else fmt_count(len(dn.files))
-	if !dn.rule && len(dn.tools) > 0 && len(dn.targets) > 0 do sub = strings.concatenate({sub, " · Tab で裏返す"}, context.temp_allocator)
+	if !dn.rule && len(dn.tools) > 0 && len(dn.targets) > 0 do sub = strings.concatenate({sub, tr(" · Tab で裏返す")}, context.temp_allocator)
 	sw := f32(text_width(sub, fs(11)))
 	text(cx - sw / 2, cy + px(17), sub, fs(11), DIM)
 
@@ -545,7 +545,7 @@ add_rule :: proc(dir: string, t: Target) {
 	snapshot(&r) // only files arriving from now on
 	append(&rules, r)
 	save_rules()
-	toastf("このフォルダーに入ったファイルを自動で %s に変換します", t.label)
+	toastf(tr("このフォルダーに入ったファイルを自動で %s に変換します"), tr(t.label))
 }
 
 remove_rule :: proc(dir: string, announce := true) {
@@ -556,7 +556,7 @@ remove_rule :: proc(dir: string, announce := true) {
 		delete(r.dir)
 		ordered_remove(&rules, i)
 		save_rules()
-		if announce do toastf("自動変換を停止しました")
+		if announce do toastf(tr("自動変換を停止しました"))
 		return
 	}
 }

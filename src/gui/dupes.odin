@@ -6,6 +6,7 @@ package main
 // opens the folder with the file selected (deleting stays a deliberate step).
 
 import "base:runtime"
+import "core:fmt"
 import "core:hash/xxhash"
 import "core:mem/virtual"
 import "core:os"
@@ -184,7 +185,7 @@ draw_dupes :: proc(x, y, w: f32) -> f32 {
 		row := Rect{x, y, w, px(46)}
 		note := "ホーム以下の 1 MB 以上のファイルで、中身がまったく同じものを探します（隠しフォルダーは除く）"
 		if running {
-			note = strings.concatenate({"調べています… ", itoa_tmp(dupes_files()), " 個"}, context.temp_allocator)
+			note = fmt.tprintf(tr("調べています… %d 個"), dupes_files())
 			redraw_in(250, row)
 		}
 		text(x + px(10), baseline(row, fs(12)), ellipsize(note, fs(12), w - px(150)), fs(12), DIM)
@@ -205,7 +206,7 @@ draw_dupes :: proc(x, y, w: f32) -> f32 {
 	for g in groups {
 		head := Rect{x, y, w, px(30)}
 		text(x + px(10), baseline(head, fs(14)), strings.concatenate({filepath.base(g.paths[0]), "  ×", itoa_tmp(len(g.paths))}, context.temp_allocator), fs(14), FG, true)
-		waste := strings.concatenate({"余分 ", format_size(g.size * i64(len(g.paths) - 1))}, context.temp_allocator)
+		waste := fmt.tprintf(tr("余分 %s"), format_size(g.size * i64(len(g.paths) - 1)))
 		text(x + w - px(16) - f32(text_width(waste, fs(13))), baseline(head, fs(13)), waste, fs(13), FG)
 		y += px(30)
 		for p in g.paths {

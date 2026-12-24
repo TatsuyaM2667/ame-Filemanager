@@ -183,7 +183,7 @@ draw_menu :: proc() {
 		}
 		arc := (lr * step) * 0.86
 		// long labels wrap onto a second line instead of being cut ("パスを / コピー")
-		l1, l2 := split_label(short(it.label), fs(11), arc)
+		l1, l2 := split_label(short(tr(it.label)), fs(11), arc) // split the English, not the Japanese
 		tw := f32(text_width(l1, fs(11)))
 		dy := px(-5) if l2 != "" else 0
 		text(lx - tw / 2, ly + px(16) + dy, l1, fs(11), fg, true)
@@ -226,7 +226,7 @@ draw_menu :: proc() {
 	}
 	if color_hover >= 0 && color_hover < len(arc) {
 		item := arc[color_hover]
-		title = strings.concatenate({item.label, " ✓" if item.on else ""}, context.temp_allocator)
+		title = strings.concatenate({tr(item.label), " ✓" if item.on else ""}, context.temp_allocator)
 	}
 	tsize := fs(12)
 	t := ellipsize(title, tsize, (r0 - px(6)) * 1.8, true)
@@ -279,6 +279,12 @@ label_cut :: proc(runes: []rune) -> int {
 		}
 		if cost < best {best = cost; cut = i}
 	}
+	if best >= 10 { // no good break near the middle: the nearest space (English words stay whole)
+		for d in 1 ..< n {
+			if mid - d >= 1 && runes[mid - d - 1] == ' ' {cut = mid - d; break}
+			if mid + d < n && runes[mid + d - 1] == ' ' {cut = mid + d; break}
+		}
+	}
 	return cut
 }
 
@@ -290,6 +296,8 @@ split_label :: proc(label: string, size: i32, maxw: f32) -> (string, string) {
 	if n < 2 do return ellipsize(label, size, maxw), ""
 	cut := label_cut(runes)
 	a := utf8.runes_to_string(runes[:cut], context.temp_allocator)
+	is_letter :: proc(r: rune) -> bool {return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'}
+	if is_letter(runes[cut - 1]) && is_letter(runes[cut]) do a = strings.concatenate({a, "-"}, context.temp_allocator) // Comp- / ress
 	b := utf8.runes_to_string(runes[cut:], context.temp_allocator)
 	return ellipsize(strings.trim_space(a), size, maxw), ellipsize(strings.trim_space(b), size, maxw)
 }

@@ -569,7 +569,7 @@ start_shell :: proc() -> bool {
 	if sh == "" do sh = "/bin/sh"
 	tp.shell = term_spawn({sh}, real_dir(), 80, 12)
 	if tp.shell == nil {
-		toastf("シェル「%s」を起動できません", sh)
+		toastf(tr("シェル「%s」を起動できません"), sh)
 		return false
 	}
 	delete(tp.synced)
@@ -593,7 +593,7 @@ term_run_shell :: proc(cmd: string) {
 	if tp.shell == nil do return
 	tp.focused = true
 	if !term_idle(tp.shell) {
-		toastf("端末で別のコマンドが動いています")
+		toastf(tr("端末で別のコマンドが動いています"))
 		return
 	}
 	term_write(tp.shell, strings.concatenate({"\x05\x15", cmd, "\r"}, context.temp_allocator)) // end + kill line: a clean prompt first
@@ -734,7 +734,7 @@ draw_term_panel :: proc(r: Rect) {
 	bs := px(26)
 	close_r := Rect{head.x + head.w - bs - px(6), head.y + (hh - bs) / 2, bs, bs}
 	if icon_button(close_r, I_CLOSE) do push(.Term_Panel)
-	label := "ame-Terminal で開く" if cfg.terminal == "" || strings.contains(cfg.terminal, "ame-terminal") else fmt.tprintf("%s で開く", filepath.base(cfg.terminal))
+	label := tr("ame-Terminal で開く") if cfg.terminal == "" || strings.contains(cfg.terminal, "ame-terminal") else fmt.tprintf(tr("%s で開く"), filepath.base(cfg.terminal))
 	lw := f32(text_width(label, fs(12))) + px(20)
 	ext := Rect{close_r.x - lw - px(6), close_r.y, lw, bs}
 	if hovering(ext) do rrect(ext, px(6), HOVER)
@@ -787,7 +787,7 @@ draw_term_panel :: proc(r: Rect) {
 		if term_focused() do app.ime_rect = {i32(cr.x / app.S), i32(cr.y / app.S), i32(cw / app.S), i32(ch / app.S)}
 	}
 	if t.view_off > 0 {
-		label := fmt.tprintf("%d 行前", t.view_off)
+		label := fmt.tprintf(tr("%d 行前"), t.view_off)
 		text(scr.x + scr.w - f32(text_width(label, fs(11))) - px(4), scr.y + px(14), label, fs(11), DIM)
 	}
 }

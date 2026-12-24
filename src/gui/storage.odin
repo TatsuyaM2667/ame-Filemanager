@@ -113,7 +113,7 @@ draw_storage :: proc(b: Rect) {
 		frac := f32(f64(used) / f64(d.total))
 		label := "ホーム" if d.mount == app.home else (d.mount if d.mount != "/" else "システム（/）")
 		text(card.x + px(16), card.y + px(26), ellipsize(label, fs(14), card.w * 0.5, true), fs(14), FG, true)
-		info := fmt.tprintf("%s 使用中 / %s（空き %s）", format_size(i64(used)), format_size(i64(d.total)), format_size(i64(d.free)))
+		info := fmt.tprintf(tr("%s 使用中 / %s（空き %s）"), format_size(i64(used)), format_size(i64(d.total)), format_size(i64(d.free)))
 		iw := f32(text_width(info, fs(12)))
 		text(card.x + card.w - px(16) - iw, card.y + px(26), info, fs(12), DIM)
 		bar := Rect{card.x + px(16), card.y + px(44), card.w - px(32), px(12)}
@@ -161,7 +161,7 @@ draw_storage :: proc(b: Rect) {
 		y += px(48)
 	}
 	if hidden_n > 0 {
-		text(x + px(36), y + px(16), fmt.tprintf("ほか %d 件（小さいもの）", hidden_n), fs(12), DIM)
+		text(x + px(36), y + px(16), fmt.tprintf(tr("ほか %d 件（小さいもの）"), hidden_n), fs(12), DIM)
 		y += px(28)
 	}
 	y += px(16)
@@ -184,7 +184,7 @@ draw_storage :: proc(b: Rect) {
 		if p.size > 0 do pkg_sum += p.size
 	}
 	scanning := sync.atomic_load(&pk.scanning)
-	apps_note := "読み込み中…" if scanning && !pk.scanned else fmt.tprintf("%d 個・%s", len(shown), format_size(pkg_sum))
+	apps_note := tr("読み込み中…") if scanning && !pk.scanned else fmt.tprintf(tr("%d 個・%s"), len(shown), format_size(pkg_sum))
 	y = section(x, y, "アプリ", apps_note)
 	// filter toggle: only what was installed on purpose / everything
 	tlabel := "すべて表示中" if st.all_pkgs else "自分で入れたもの"
@@ -256,5 +256,5 @@ uninstall_done :: proc(name: string, ok: bool) {
 	delete(pk.removing)
 	pk.removing = ""
 	packages_rescan()
-	toastf("「%s」の削除を終えました。一覧を更新しています…", name)
+	toastf(tr("「%s」の削除を終えました。一覧を更新しています…"), name)
 }

@@ -134,7 +134,7 @@ server_open :: proc(s: string) {
 	}
 	if is_uri_server(s) {
 		if !have_tool("gio") {
-			toastf("SMB などの接続には gvfs が必要です（apk add gvfs gvfs-smb / pacman -S gvfs gvfs-smb）")
+			toastf(tr("SMB などの接続には gvfs が必要です（apk add gvfs gvfs-smb / pacman -S gvfs gvfs-smb）"))
 			return
 		}
 		if p := gvfs_local_path(s); p != "" { // connected earlier (another session)
@@ -145,7 +145,7 @@ server_open :: proc(s: string) {
 		// in the terminal panel: gio asks for the user name / password there
 		panel_was_open = tp.open
 		if !term_run_job({"gio", "mount", s}, app.home) {
-			toastf("端末パネルで別のコマンドが動いています")
+			toastf(tr("端末パネルで別のコマンドが動いています"))
 			return
 		}
 		delete(pending_uri)
@@ -153,7 +153,7 @@ server_open :: proc(s: string) {
 		return
 	}
 	if !have_tool("sshfs") {
-		toastf("SFTP の接続には sshfs が必要です（apk add sshfs / pacman -S sshfs / pkg install fusefs-sshfs）")
+		toastf(tr("SFTP の接続には sshfs が必要です（apk add sshfs / pacman -S sshfs / pkg install fusefs-sshfs）"))
 		return
 	}
 	_ = os.make_directory_all(mp)
@@ -162,7 +162,7 @@ server_open :: proc(s: string) {
 	cmd := []string{"sshfs", "-o", "BatchMode=yes,ConnectTimeout=10,reconnect,ServerAliveInterval=15", remote, mp}
 	if pid := spawn(cmd); pid != 0 {
 		append(&jobs, Job{pid = pid, kind = .Net_Mount, label = strings.clone(s), dest = strings.clone(mp)})
-		toastf("「%s」に接続しています…", s)
+		toastf(tr("「%s」に接続しています…"), s)
 	}
 }
 
@@ -202,11 +202,11 @@ net_job_done :: proc(ok: bool) -> bool {
 	defer {delete(uri); pending_uri = ""}
 	p := gvfs_local_path(uri) if ok else ""
 	if p == "" {
-		toastf("「%s」に接続できませんでした", uri)
+		toastf(tr("「%s」に接続できませんでした"), uri)
 		return true
 	}
 	gvfs_remember(uri, p)
-	toastf("「%s」に接続しました", uri)
+	toastf(tr("「%s」に接続しました"), uri)
 	go_to(p)
 	if tp.open && !panel_was_open do term_toggle() // opened for the password only
 	return true
@@ -215,11 +215,11 @@ net_job_done :: proc(ok: bool) -> bool {
 // Job finished (sshfs daemonizes once connected, so exit 0 = mounted).
 net_mount_done :: proc(j: Job, ok: bool) {
 	if ok {
-		toastf("「%s」に接続しました", j.label)
+		toastf(tr("「%s」に接続しました"), j.label)
 		go_to(j.dest)
 	} else {
 		_ = os.remove(j.dest) // the empty mount point
-		toastf("「%s」に接続できませんでした（ssh の鍵認証が必要です）", j.label)
+		toastf(tr("「%s」に接続できませんでした（ssh の鍵認証が必要です）"), j.label)
 	}
 }
 

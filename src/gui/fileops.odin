@@ -115,7 +115,7 @@ start_op :: proc(srcs: []string, dir: string, move: bool, cleanup := "") {
 	for src in srcs {
 		if move && filepath.dir(src) == dir do continue
 		if strings.has_prefix(dir, src) && (len(dir) == len(src) || dir[len(src)] == '/') {
-			toastf("フォルダーをそれ自身の中には入れられません")
+			toastf(tr("フォルダーをそれ自身の中には入れられません"))
 			continue
 		}
 		dst, _ := filepath.join({dir, filepath.base(src)}, context.temp_allocator)
@@ -289,15 +289,15 @@ draw_conflict :: proc(W, H: f32) {
 	r := Rect{(W - w) / 2, (H - h) / 2 + (1 - p) * px(24), w, h}
 	rrect(r, px(14), POP_BG)
 	rrect(r, px(14), LINE, px(1))
-	title := ellipsize(fmt.tprintf("「%s」は既にあります", filepath.base(it.dst)), fs(16), r.w - px(40), true)
+	title := ellipsize(fmt.tprintf(tr("「%s」は既にあります"), filepath.base(it.dst)), fs(16), r.w - px(40), true)
 	tw := f32(text_width(title, fs(16), true))
 	text(r.x + (r.w - tw) / 2, r.y + px(38), title, fs(16), FG, true)
 	describe :: proc(path: string) -> string {
 		fi, err := os.stat(path, context.temp_allocator)
 		if err != nil do return "—"
 		when_ := format_time(fi.modification_time._nsec / 1_000_000_000)
-		if fi.type == .Directory do return fmt.tprintf("フォルダー・%s", when_)
-		return fmt.tprintf("%s・%s", format_size(fi.size), when_)
+		if fi.type == .Directory do return fmt.tprintf(tr("フォルダー・%s"), when_)
+		return fmt.tprintf(tr("%s・%s"), format_size(fi.size), when_)
 	}
 	y := r.y + px(70)
 	bw2 := (r.w - px(24 * 2 + 12)) / 2
@@ -312,14 +312,14 @@ draw_conflict :: proc(W, H: f32) {
 		if text_button({r.x + px(36) + bw2, by, bw2, px(36)}, "この名前で移動" if cf.move else "この名前でコピー", 1 if pr == "" else 0) do conflict_answer(.Rename)
 		return
 	}
-	text(r.x + px(24), y, strings.concatenate({"今ある: ", describe(it.dst)}, context.temp_allocator), fs(13), DIM)
-	text(r.x + px(24), y + px(22), strings.concatenate({"移動元: " if cf.move else "コピー元: ", describe(it.src)}, context.temp_allocator), fs(13), DIM)
+	text(r.x + px(24), y, strings.concatenate({tr("今ある: "), describe(it.dst)}, context.temp_allocator), fs(13), DIM)
+	text(r.x + px(24), y + px(22), strings.concatenate({tr("移動元: " if cf.move else "コピー元: "), describe(it.src)}, context.temp_allocator), fs(13), DIM)
 	if left > 0 {
 		cb := Rect{r.x + px(24), y + px(38), r.w - px(48), px(30)}
 		box := Rect{cb.x, cb.y + px(7), px(16), px(16)}
 		rrect(box, px(4), ACCENT if cf.all else tint(30))
 		if cf.all do glyph_center(box, 0xf00c, fs(10), ON_ACCENT) // check mark
-		text(box.x + px(24), baseline(cb, fs(13)), fmt.tprintf("以降すべてに適用（残り %d 件）", left), fs(13), FG)
+		text(box.x + px(24), baseline(cb, fs(13)), fmt.tprintf(tr("以降すべてに適用（残り %d 件）"), left), fs(13), FG)
 		if clicked(cb) do cf.all = !cf.all
 	}
 	both_dirs := it.src_dir && it.dst_dir
@@ -443,9 +443,9 @@ reap_ops :: proc() -> bool {
 		}
 		if op.cleanup != "" do os.remove_all(op.cleanup)
 		if op.last_err == .Cancelled {
-			toastf("キャンセルしました")
+			toastf(tr("キャンセルしました"))
 		} else if op.failed > 0 {
-			toastf("%d 個のアイテムを%sできませんでした: %s", op.failed, "移動" if op.move else "コピー", status_text(op.last_err))
+			toastf(tr("%d 個のアイテムを移動できませんでした: %s") if op.move else tr("%d 個のアイテムをコピーできませんでした: %s"), op.failed, status_text(op.last_err))
 		} else if len(ok) > 0 {
 			toast_undo(fmt_items(len(ok), "移動しました" if op.move else "コピーしました"))
 		}
@@ -459,7 +459,7 @@ reap_ops :: proc() -> bool {
 }
 
 fmt_items :: proc(n: int, verb: string) -> string {
-	return strings.concatenate({itoa_tmp(n), " 個のアイテムを", verb}, context.temp_allocator)
+	return fmt.tprintf(tr("%d 個のアイテムを%s"), n, tr(verb))
 }
 
 itoa_tmp :: proc(n: int) -> string {
@@ -571,7 +571,7 @@ toast_undo :: proc(msg: string) {
 
 do_undo :: proc() {
 	if len(undo_stack) == 0 {
-		toastf("元に戻せる操作はありません")
+		toastf(tr("元に戻せる操作はありません"))
 		return
 	}
 	u := pop(&undo_stack)
@@ -598,8 +598,8 @@ do_undo :: proc() {
 		}
 	}
 	reload()
-	if failed > 0 do toastf("%d 個は元に戻せませんでした", failed)
-	else do toastf("元に戻しました")
+	if failed > 0 do toastf(tr("%d 個は元に戻せませんでした"), failed)
+	else do toastf(tr("元に戻しました"))
 }
 
 // Undo of "new folder / new file": removes it only while still empty, never anything written into.

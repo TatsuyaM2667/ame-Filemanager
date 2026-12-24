@@ -133,6 +133,6 @@ content_poll :: proc() -> bool {
 			kind = kind_of(fi.name, fi.mode), hidden = strings.has_prefix(filepath.base(rel), "."), content_hit = true,
 		})
 	}
-	toastf("中身に「%s」を含むファイル: %d 個%s", j.q, len(j.hits), "（上限）" if len(j.hits) >= CONTENT_MAX else "")
+	toastf(tr("中身に「%s」を含むファイル: %d 個%s"), j.q, len(j.hits), tr("（上限）") if len(j.hits) >= CONTENT_MAX else "")
 	return true
 }

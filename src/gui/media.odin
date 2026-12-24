@@ -254,13 +254,13 @@ draw_video :: proc(r: Rect) -> bool {return vid_draw(md.video, r)}
 
 music_play_dir :: proc(path: string) {
 	if !have_tool("ffplay") {
-		toastf("再生には ffplay（ffmpeg）が必要です")
+		toastf(tr("再生には ffplay（ffmpeg）が必要です"))
 		return
 	}
 	music_stop()
 	md.pending_dir = true
 	music_scan(path)
-	toastf("「%s」の曲を集めています…", filepath.base(path))
+	toastf(tr("「%s」の曲を集めています…"), filepath.base(path))
 }
 
 // Lyrics panel: the current line large and bright, the rest dimmer the farther away.

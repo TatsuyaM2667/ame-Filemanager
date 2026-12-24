@@ -194,7 +194,7 @@ tag_paths :: proc(paths: []string, id: u8) {
 		else do file_tags[strings.clone(p)] = 1 << id
 	}
 	save_tags()
-	if t := tag_by_id(id); t != nil do toastf("%d 個にタグ「%s」を付けました", len(paths), t.name)
+	if t := tag_by_id(id); t != nil do toastf(tr("%d 個にタグ「%s」を付けました"), len(paths), t.name)
 	if is_tag_view() do reload()
 	else do refilter()
 }
@@ -518,7 +518,7 @@ draw_tag_pick :: proc(W, H: f32) {
 	rrect(r, px(14), POP_BG)
 	rrect(r, px(14), LINE, px(1))
 	sel := selection()
-	title := fmt.tprintf("タグ（%d 個のアイテム）", len(sel))
+	title := fmt.tprintf(tr("タグ（%d 個のアイテム）"), len(sel))
 	tw := f32(text_width(title, fs(16), true))
 	text(r.x + (r.w - tw) / 2, r.y + px(40), title, fs(16), FG, true)
 	set_clip({r.x, r.y + px(56), r.w, r.h - px(56) - px(72)})

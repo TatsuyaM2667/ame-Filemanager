@@ -474,11 +474,11 @@ open_lang_filter_menu :: proc() {
 	if app.lang_filter != "" do append(&app.menu_items, Menu_Item{label = "すべて表示", act = .Lang_Filter, arg = -1, has_arg = true, ok = true})
 	for label, i in filter_choices {
 		if i >= 15 do break // a radial menu can't hold more
-		append(&filter_counts, fmt.aprintf("%d 個", counts[label]))
+		append(&filter_counts, fmt.aprintf(tr("%d 個"), counts[label]))
 		append(&app.menu_items, Menu_Item{label = label, act = .Lang_Filter, arg = i, has_arg = true, on = app.lang_filter == label, ok = true, key = filter_counts[len(filter_counts) - 1], logo = icons[label]})
 	}
 	if len(app.menu_items) == 0 {
-		toastf("このフォルダーには言語のわかるファイルがありません（フォルダーは調べ終わると出ます）")
+		toastf(tr("このフォルダーには言語のわかるファイルがありません（フォルダーは調べ終わると出ます）"))
 		return
 	}
 	app.menu_open, app.menu_main = true, false
@@ -490,5 +490,5 @@ open_lang_filter_menu :: proc() {
 set_lang_filter :: proc(i: int) {
 	app.lang_filter = filter_choices[i] if i >= 0 && i < len(filter_choices) else ""
 	refilter()
-	if app.lang_filter != "" do toastf("%s だけを表示しています（%d 個）", app.lang_filter, len(app.view))
+	if app.lang_filter != "" do toastf(tr("%s だけを表示しています（%d 個）"), app.lang_filter, len(app.view))
 }

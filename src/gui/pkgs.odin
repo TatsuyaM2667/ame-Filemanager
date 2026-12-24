@@ -336,7 +336,7 @@ uninstall_argv :: proc(p: Package) -> (argv: [dynamic]string, ok: bool) {
 begin_uninstall :: proc(p: Package) {
 	argv, ok := uninstall_argv(p)
 	if !ok {
-		toastf("「%s」は削除できません（doas / sudo / pkexec が見つからないか、名前が不正です）", p.name)
+		toastf(tr("「%s」は削除できません（doas / sudo / pkexec が見つからないか、名前が不正です）"), p.name)
 		return
 	}
 	delete(pending_cmd)
@@ -349,7 +349,7 @@ begin_uninstall :: proc(p: Package) {
 }
 
 uninstall_text :: proc() -> (title, body: string) {
-	return fmt.tprintf("「%s」を完全に削除しますか？", pending.name), fmt.tprintf("端末で実行します: %s", pending_cmd)
+	return fmt.tprintf(tr("「%s」を完全に削除しますか？"), pending.name), fmt.tprintf(tr("端末で実行します: %s"), pending_cmd)
 }
 
 // Confirmed: run the removal in a terminal that stays open on the result.
@@ -373,7 +373,7 @@ run_in_terminal :: proc(argv: []string, label: string, kind: Job_Kind) -> bool {
 	append(&inner, ..argv)
 	term := find_terminal()
 	if term == "" {
-		toastf("端末が見つかりません")
+		toastf(tr("端末が見つかりません"))
 		return false
 	}
 	pid := spawn(terminal_argv(term, inner[:])[:])
@@ -418,7 +418,7 @@ hold_main :: proc(args: []string) -> int {
 		code = st.exit_code if st.exited else 1
 	}
 	fmt.println()
-	fmt.println("完了しました。" if code == 0 else fmt.tprintf("失敗しました（終了コード %d）。", code))
+	fmt.println(tr("完了しました。") if code == 0 else fmt.tprintf(tr("失敗しました（終了コード %d）。"), code))
 	fmt.print("Enter キーで閉じます…")
 	buf: [16]u8
 	_, _ = os.read(os.stdin, buf[:])

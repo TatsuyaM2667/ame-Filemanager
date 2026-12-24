@@ -176,6 +176,11 @@ rrect :: proc(r: Rect, rad: f32, c: Color, ring: f32 = 0) {
 
 // Draws text with its baseline at y; returns the advance width.
 text :: proc(x, y: f32, s: string, size: i32, c: Color, bold := false) -> f32 {
+	return text_raw(x, y, tr(s), size, c, bold)
+}
+
+// text() without the English lookup: what the user typed is drawn as it is.
+text_raw :: proc(x, y: f32, s: string, size: i32, c: Color, bold := false) -> f32 {
 	pen := i32(math.round(x))
 	by := i32(math.round(y))
 	for r in s {

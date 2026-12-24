@@ -207,10 +207,10 @@ launch_app :: proc(i: int) {
 	a := open_with[i]
 	argv := exec_argv(a.exec, open_with_target)
 	if len(argv) == 0 || spawn(argv[:], filepath.dir(open_with_target)) == 0 {
-		toastf("「%s」を起動できません", a.name)
+		toastf(tr("「%s」を起動できません"), a.name)
 		return
 	}
-	toastf("「%s」で開きました", a.name)
+	toastf(tr("「%s」で開きました"), a.name)
 }
 
 // ---------------------------------------------------------------------------
@@ -258,7 +258,7 @@ open_with_menu :: proc() {
 	open_with_target = strings.clone(full_path(e.name))
 	find_apps("inode/directory" if e.is_dir else file_mime(e.name))
 	if len(open_with) == 0 {
-		toastf("この%sを開けるアプリが見つかりません", "フォルダー" if e.is_dir else "ファイル")
+		toastf(tr("このフォルダーを開けるアプリが見つかりません") if e.is_dir else tr("このファイルを開けるアプリが見つかりません"))
 		return
 	}
 	clear(&app.menu_items)

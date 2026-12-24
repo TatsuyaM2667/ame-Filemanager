@@ -137,7 +137,7 @@ collect :: proc() {
 			detail := fmt.tprintf("~/.cache/%s", fi.name)
 			if label == "" {
 				label = "アプリのキャッシュ"
-				detail = fmt.tprintf("~/.cache/%s（作り直されます。使用中のアプリは閉じてから）", fi.name)
+				detail = fmt.tprintf(tr("~/.cache/%s（作り直されます。使用中のアプリは閉じてから）"), fi.name)
 			}
 			add(label, detail, fi.fullpath, .Contents, tier)
 		}
@@ -229,8 +229,8 @@ begin_cleanup :: proc(it: Clean_Item) {
 cleanup_text :: proc() -> (title, body: string) {
 	switch confirm.kind {
 	case .Trash:    return "ゴミ箱を空にしますか？", "ゴミ箱の中身は元に戻せなくなります。"
-	case .Command:  return fmt.tprintf("「%s」を片付けますか？", confirm.label), fmt.tprintf("端末で実行します: %s", strings.join(confirm.cmd, " ", context.temp_allocator))
-	case .Contents: return fmt.tprintf("「%s」を削除しますか？", confirm.label), fmt.tprintf("%s の中身を完全に削除します（%s）", confirm.detail, format_size(max(confirm.size, 0)))
+	case .Command:  return fmt.tprintf(tr("「%s」を片付けますか？"), tr(confirm.label)), fmt.tprintf(tr("端末で実行します: %s"), strings.join(confirm.cmd, " ", context.temp_allocator))
+	case .Contents: return fmt.tprintf(tr("「%s」を削除しますか？"), tr(confirm.label)), fmt.tprintf(tr("%s の中身を完全に削除します（%s）"), confirm.detail, format_size(max(confirm.size, 0)))
 	}
 	return "", ""
 }
@@ -265,7 +265,7 @@ cleanup_ok :: proc() {
 			case have_tool("sudo"):   append(&argv, "sudo")
 			case have_tool("pkexec"): append(&argv, "pkexec")
 			case:
-				toastf("doas / sudo / pkexec が見つかりません")
+				toastf(tr("doas / sudo / pkexec が見つかりません"))
 				return
 			}
 		}

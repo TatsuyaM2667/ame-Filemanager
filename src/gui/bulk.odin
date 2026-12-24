@@ -18,11 +18,11 @@ bulk: struct {
 
 bulk_rename :: proc() {
 	if in_archive() || is_tag_view() || in_trash() {
-		toastf("ここでは使えません")
+		toastf(tr("ここでは使えません"))
 		return
 	}
 	if tp.job != nil {
-		toastf("エディターが開いたままです")
+		toastf(tr("エディターが開いたままです"))
 		return
 	}
 	names := make([dynamic]string, context.temp_allocator)
@@ -31,14 +31,14 @@ bulk_rename :: proc() {
 	if len(names) == 0 do return
 	for n in names {
 		if strings.contains_any(n, "\n/") {
-			toastf("「%s」は一行に書けないため、この方法では変更できません", filepath.base(n))
+			toastf(tr("「%s」は一行に書けないため、この方法では変更できません"), filepath.base(n))
 			return
 		}
 	}
 	rt := os.get_env("XDG_RUNTIME_DIR", context.temp_allocator)
 	file := fmt.tprintf("%s/ame-rename-%d.txt", rt if rt != "" else "/tmp", posix.getpid())
 	if os.write_entire_file_from_string(file, strings.concatenate({strings.join(names[:], "\n", context.temp_allocator), "\n"}, context.temp_allocator)) != nil {
-		toastf("一時ファイルを作れません")
+		toastf(tr("一時ファイルを作れません"))
 		return
 	}
 	editor := os.get_env("VISUAL", context.temp_allocator)
@@ -46,7 +46,7 @@ bulk_rename :: proc() {
 	if editor == "" do editor = "vi"
 	if !term_run_job({"sh", "-c", strings.concatenate({editor, " ", shell_quote(file)}, context.temp_allocator)}, app.cwd) {
 		os.remove(file)
-		toastf("エディターを起動できません: %s", editor)
+		toastf(tr("エディターを起動できません: %s"), editor)
 		return
 	}
 	bulk_clear()
@@ -69,21 +69,21 @@ bulk_clear :: proc() {
 bulk_plan :: proc(olds: []string, text: string, exists: proc(name: string) -> bool) -> (pairs: [dynamic][2]string, problem: string) {
 	pairs = make([dynamic][2]string, context.temp_allocator)
 	lines := strings.split_lines(strings.trim_right(text, "\n"), context.temp_allocator)
-	if len(lines) != len(olds) do return pairs, fmt.tprintf("行の数が変わっています（%d → %d）", len(olds), len(lines))
+	if len(lines) != len(olds) do return pairs, fmt.tprintf(tr("行の数が変わっています（%d → %d）"), len(olds), len(lines))
 	renamed := make(map[string]bool, context.temp_allocator)
 	for o in olds do renamed[o] = true
 	seen := make(map[string]bool, context.temp_allocator)
 	for l, i in lines {
 		n := strings.trim_right(l, "\r")
 		switch {
-		case strings.trim_space(n) == "":     return pairs, fmt.tprintf("%d 行目が空です", i + 1)
-		case strings.contains_rune(n, '/'):   return pairs, fmt.tprintf("%d 行目: 名前に「/」は使えません", i + 1)
-		case n == "." || n == "..":           return pairs, fmt.tprintf("%d 行目: その名前は使えません", i + 1)
-		case n in seen:                       return pairs, fmt.tprintf("「%s」が重複しています", n)
+		case strings.trim_space(n) == "":     return pairs, fmt.tprintf(tr("%d 行目が空です"), i + 1)
+		case strings.contains_rune(n, '/'):   return pairs, fmt.tprintf(tr("%d 行目: 名前に「/」は使えません"), i + 1)
+		case n == "." || n == "..":           return pairs, fmt.tprintf(tr("%d 行目: その名前は使えません"), i + 1)
+		case n in seen:                       return pairs, fmt.tprintf(tr("「%s」が重複しています"), n)
 		}
 		seen[n] = true
 		if n == olds[i] do continue
-		if n not_in renamed && exists(n) do return pairs, fmt.tprintf("「%s」は既にあります", n)
+		if n not_in renamed && exists(n) do return pairs, fmt.tprintf(tr("「%s」は既にあります"), n)
 		append(&pairs, [2]string{olds[i], n})
 	}
 	return pairs, ""
@@ -96,7 +96,7 @@ job_finished :: proc(ok: bool) {
 	defer bulk_clear()
 	data, err := os.read_entire_file_from_path(bulk.file, context.temp_allocator)
 	if !ok || err != nil {
-		toastf("エディターが失敗したため、名前は変えませんでした")
+		toastf(tr("エディターが失敗したため、名前は変えませんでした"))
 		return
 	}
 	@(static) dir: string
@@ -106,11 +106,11 @@ job_finished :: proc(ok: bool) {
 		return os.exists(p)
 	})
 	if problem != "" {
-		toastf("%s。名前は変えませんでした", problem)
+		toastf(tr("%s。名前は変えませんでした"), problem)
 		return
 	}
 	if len(pairs) == 0 {
-		toastf("変更はありませんでした")
+		toastf(tr("変更はありませんでした"))
 		return
 	}
 	abs := make([dynamic][2]string, context.temp_allocator)

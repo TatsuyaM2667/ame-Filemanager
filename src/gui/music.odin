@@ -193,7 +193,7 @@ music_poll :: proc() -> bool {
 		// folder play: the queue is ready, start from its first song
 		md.pending_dir = false
 		if len(s.paths) == 0 {
-			toastf("音楽ファイルが見つかりません")
+			toastf(tr("音楽ファイルが見つかりません"))
 		} else {
 			set_queue(s.paths[:], s.paths[0])
 			music_start(0)
@@ -218,7 +218,7 @@ music_scan :: proc(root: string) {
 // Plays entry vi now; the queue grows to the whole folder tree in the background.
 music_play_entry :: proc(vi: int) {
 	if !have_tool("ffplay") {
-		toastf("再生には ffplay（ffmpeg）が必要です")
+		toastf(tr("再生には ffplay（ffmpeg）が必要です"))
 		return
 	}
 	path := full_path(app.entries[vi].name)
@@ -579,7 +579,7 @@ draw_player :: proc(r: Rect) {
 		title = location_name()
 		n := 0
 		for e in app.entries[:app.base_count] do if is_audio(e) do n += 1
-		sub = fmt.tprintf("%d 曲 · クリックで再生", n)
+		sub = fmt.tprintf(tr("%d 曲 · クリックで再生"), n)
 	}
 	text(tx, r.y + px(36), ellipsize(title, fs(14), info_w, true), fs(14), FG, true)
 	text(tx, r.y + px(58), ellipsize(sub, fs(12), info_w), fs(12), DIM)

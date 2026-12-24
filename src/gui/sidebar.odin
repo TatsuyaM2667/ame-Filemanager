@@ -62,12 +62,12 @@ save_bookmarks :: proc() {
 
 add_bookmark :: proc(path: string) {
 	for b in bookmarks do if b.path == path {
-		toastf("既にブックマークにあります")
+		toastf(tr("既にブックマークにあります"))
 		return
 	}
 	append(&bookmarks, Place{strings.clone(filepath.base(path)), I_BOOKMARK, strings.clone(path)})
 	save_bookmarks()
-	toastf("「%s」をブックマークに追加しました", filepath.base(path))
+	toastf(tr("「%s」をブックマークに追加しました"), filepath.base(path))
 }
 
 remove_bookmark :: proc(path: string) {
@@ -142,7 +142,7 @@ refresh_devices :: proc() {
 			path := d.path.? or_else ""
 			if rem && (d.fstype.? or_else "") != "" && (d.mountpoint.? or_else "") == "" && path not_in mounted {
 				label := d.label.? or_else ""
-				if label == "" do label = strings.concatenate({d.size.? or_else "", " のボリューム"}, context.temp_allocator)
+				if label == "" do label = strings.concatenate({d.size.? or_else "", tr(" のボリューム")}, context.temp_allocator)
 				append(&devices, Device{strings.clone(label), strings.clone(""), strings.clone(path)})
 			}
 			walk(d.children, mounted, rem)
@@ -155,17 +155,17 @@ mount_device :: proc(d: Device) {
 	if is_gvfs_uri(d.dev) { // a phone / camera: gvfs connects it, it shows up under gvfs_root()
 		if pid := spawn({"gio", "mount", d.dev}); pid != 0 {
 			append(&jobs, Job{pid = pid, kind = .Mount, label = strings.clone(d.label), src = strings.clone(d.dev)})
-			toastf("「%s」に接続しています…", d.label)
+			toastf(tr("「%s」に接続しています…"), d.label)
 		}
 		return
 	}
 	if !have_tool("udisksctl") {
-		toastf("マウントには udisks2（udisksctl）が必要です")
+		toastf(tr("マウントには udisks2（udisksctl）が必要です"))
 		return
 	}
 	if pid := spawn({"udisksctl", "mount", "-b", d.dev}); pid != 0 {
 		append(&jobs, Job{pid = pid, kind = .Mount, label = strings.clone(d.label)})
-		toastf("「%s」をマウントしています…", d.label)
+		toastf(tr("「%s」をマウントしています…"), d.label)
 	}
 }
 

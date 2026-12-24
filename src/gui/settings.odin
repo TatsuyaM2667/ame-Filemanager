@@ -30,6 +30,7 @@ Settings :: struct {
 	follow_shell:            bool,
 	type_jump:               bool, // typing jumps to a matching name (else it starts a search)
 	vim:                     bool,
+	language:                string, // auto | ja | en
 	terminal:                string, // external terminal app ("" = the first one found)
 	shell:                   string, // shell of the terminal panel ("" = $SHELL)
 	keys:                    map[string]string, // command name -> chords ("Ctrl+C Ctrl+Insert")
@@ -165,6 +166,8 @@ parse_settings :: proc(text, shell_text: string, allocator := context.allocator)
 			case "radius":     if n, ok := parse_num(l.val, 0, 3); ok do s.radius = n
 			case "anim-speed": if n, ok := parse_num(l.val, 0, 4); ok do s.anim = n
 			}
+		case "general":
+			if l.key == "language" do s.language = strings.clone(l.val, allocator)
 		case "input":
 			switch l.key {
 			case "type-to": s.type_jump = l.val == "jump"
@@ -217,6 +220,7 @@ settings_load :: proc() -> bool {
 	if s := os.get_env("GF_OPACITY", context.temp_allocator); s != "" {
 		if v, ok := strconv.parse_f32(s); ok do cfg.opacity = clamp(v, 0, 1)
 	}
+	ui_lang = lang_from(cfg.language)
 	apply_theme()
 	keys_rebuild()
 	return true
@@ -260,6 +264,10 @@ settings_changed :: proc(dir: string) -> bool {
 
 SETTINGS_TEMPLATE :: `// Ame-FileManager の設定。保存すると、すぐに反映されます。
 // 文法は ame-shell と同じです: セクション { キー 値 }   値は 数値 / "文字列" / #RRGGBB / on|off
+
+general {
+  // language auto         // auto（$LANG に合わせる）| ja | en
+}
 
 theme {
   // follow-ame-shell on   // 色・角丸・アニメ速度・端末を ame-shell の config.ame に合わせる
@@ -305,8 +313,8 @@ keys {
 open_settings :: proc() {
 	p := config_path()
 	if !os.exists(p) && !write_config(p, SETTINGS_TEMPLATE) {
-		toastf("設定ファイルを作成できません")
+		toastf(tr("設定ファイルを作成できません"))
 		return
 	}
-	if spawn({"xdg-open", p}) == 0 do toastf("設定ファイルを開けません: %s", p)
+	if spawn({"xdg-open", p}) == 0 do toastf(tr("設定ファイルを開けません: %s"), p)
 }

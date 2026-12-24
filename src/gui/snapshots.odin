@@ -74,7 +74,7 @@ find_versions :: proc(path: string) -> [dynamic]Version {
 open_versions :: proc(path: string) {
 	found := find_versions(path)
 	if len(found) == 0 {
-		toastf("「%s」の以前の版はスナップショットにありません", filepath.base(path))
+		toastf(tr("「%s」の以前の版はスナップショットにありません"), filepath.base(path))
 		return
 	}
 	for v in versions {delete(v.path); delete(v.snap)}
@@ -89,10 +89,10 @@ open_versions :: proc(path: string) {
 restore_version :: proc(v: Version, path: string) {
 	if os.exists(path) {
 		if st := gf.trash_path(path); st != .Success {
-			toastf("今の版をゴミ箱に移せないため、戻せませんでした: %s", status_text(st))
+			toastf(tr("今の版をゴミ箱に移せないため、戻せませんでした: %s"), status_text(st))
 			return
 		}
 	}
 	start_op({v.path}, filepath.dir(path), false)
-	toastf("「%s」を %s の版に戻しています（今の版はゴミ箱へ）", filepath.base(path), v.snap)
+	toastf(tr("「%s」を %s の版に戻しています（今の版はゴミ箱へ）"), filepath.base(path), v.snap)
 }

@@ -85,7 +85,7 @@ run_action :: proc(i: int) {
 	} else if a.background && !is_tag_view() {
 		append(&paths, app.cwd)
 	} else {
-		toastf("「%s」は選んだアイテムには使えません", a.name)
+		toastf(tr("「%s」は選んだアイテムには使えません"), a.name)
 		return
 	}
 	cmd := expand_command(a.command, paths[:], app.cwd)
@@ -93,5 +93,5 @@ run_action :: proc(i: int) {
 		term_run_shell(cmd) // its output stays visible in the panel
 		return
 	}
-	if spawn({"sh", "-c", cmd}, app.cwd) == 0 do toastf("「%s」を実行できません", a.name)
+	if spawn({"sh", "-c", cmd}, app.cwd) == 0 do toastf(tr("「%s」を実行できません"), a.name)
 }

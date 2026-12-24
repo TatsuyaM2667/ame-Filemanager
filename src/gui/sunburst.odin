@@ -297,10 +297,10 @@ draw_sunburst :: proc(r: Rect) -> f32 {
 	l1 := ellipsize(name, fs(13), g.r0 * 1.7, true)
 	text(cx - f32(text_width(l1, fs(13), true)) / 2, cy - px(4), l1, fs(13), FG, true)
 	l2 := format_size(size)
-	if hit.node != nil && size_sum > 0 do l2 = fmt.tprintf("%s・%.1f%%", l2, f64(hit.node.size) * 100 / f64(size_sum))
+	if hit.node != nil && size_sum > 0 do l2 = fmt.tprintf(tr("%s・%.1f%%"), l2, f64(hit.node.size) * 100 / f64(size_sum))
 	text(cx - f32(text_width(l2, fs(11))) / 2, cy + px(14), l2, fs(11), DIM)
 	if running {
-		l3 := fmt.tprintf("計算中 %d / %d", len(top), total)
+		l3 := fmt.tprintf(tr("計算中 %d / %d"), len(top), total)
 		text(cx - f32(text_width(l3, fs(10))) / 2, cy + px(30), l3, fs(10), ACCENT)
 	} else if s.path != app.home {
 		l3 := "↑ クリックで上へ"

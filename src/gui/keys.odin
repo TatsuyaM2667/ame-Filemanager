@@ -326,7 +326,7 @@ palette_items :: proc() -> [dynamic]Pal_Item {
 		return out // newest first, as found
 	}
 	for c, i in COMMANDS {
-		s := max(fuzzy_score(c.label, q), fuzzy_score(c.name, q))
+		s := max(fuzzy_score(tr(c.label), q), fuzzy_score(c.name, q))
 		if s == 0 do continue
 		keys := ""
 		for b in bindings do if b.cmd == i {keys = chord_name(b.chord); break}
@@ -334,12 +334,12 @@ palette_items :: proc() -> [dynamic]Pal_Item {
 	}
 	if q != "" { // frequently used folders
 		for f in frecent_matches(q, time.time_to_unix(time.now()), 6) {
-			label := strings.concatenate({"フォルダー: ", tilde_path(f.path)}, context.temp_allocator)
+			label := strings.concatenate({tr("フォルダー: "), tilde_path(f.path)}, context.temp_allocator)
 			append(&out, Pal_Item{label, "", .Navigate, 0, 60 + int(min(f.score, 39)), f.path})
 		}
 	}
 	for a, i in cfg.actions {
-		label := strings.concatenate({"アクション: ", a.name}, context.temp_allocator)
+		label := strings.concatenate({tr("アクション: "), a.name}, context.temp_allocator)
 		if s := fuzzy_score(label, q); s > 0 do append(&out, Pal_Item{label, "", .Custom_Action, i, s, ""})
 	}
 	slice.stable_sort_by(out[:], proc(a, b: Pal_Item) -> bool {return a.score > b.score})

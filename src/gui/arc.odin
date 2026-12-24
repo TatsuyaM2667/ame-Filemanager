@@ -127,7 +127,7 @@ arc_children :: proc(items: []Arc_Member, inner: string, mtime: i64, dst: ^[dyna
 load_arc_view :: proc(path: string) -> bool {
 	archive, inner, ok := arc_split(path)
 	if !ok || !arc_list(archive) {
-		toastf("「%s」を開けません（bsdtar が必要です）", filepath.base(archive if archive != "" else path))
+		toastf(tr("「%s」を開けません（bsdtar が必要です）"), filepath.base(archive if archive != "" else path))
 		return false
 	}
 	fi, _ := os.stat(archive, context.temp_allocator)
@@ -176,10 +176,10 @@ arc_open_file :: proc(vi: int) {
 	// shortcut: waits for this one file; a huge member of a .tar.xz blocks briefly
 	state, _, _, err := os.process_exec({command = cmd[:]}, context.temp_allocator)
 	if err != nil || !state.success || !os.exists(out) {
-		toastf("「%s」を取り出せません", name)
+		toastf(tr("「%s」を取り出せません"), name)
 		return
 	}
-	if spawn({"xdg-open", out}) == 0 do toastf("「%s」を開けません", name)
+	if spawn({"xdg-open", out}) == 0 do toastf(tr("「%s」を開けません"), name)
 }
 
 // 取り出す: the selection (or everything here) goes next to the archive.
@@ -194,7 +194,7 @@ arc_extract :: proc() {
 	// into a hidden folder on the same disk first, then moved (renames) into place
 	tmp, _ := filepath.join({dest, fmt.tprintf(".ame-extract-%d-%d", posix.getpid(), ticks_ms())}, context.temp_allocator)
 	if os.make_directory(tmp) != nil {
-		toastf("「%s」に書き込めません", filepath.base(dest))
+		toastf(tr("「%s」に書き込めません"), filepath.base(dest))
 		return
 	}
 	pats, strip := arc_members(inner, names[:])
@@ -204,12 +204,12 @@ arc_extract :: proc() {
 	pid := spawn(cmd[:])
 	if pid == 0 {
 		os.remove(tmp)
-		toastf("bsdtar を起動できません")
+		toastf(tr("bsdtar を起動できません"))
 		return
 	}
-	label := names[0] if len(names) == 1 else fmt.tprintf("%d 個のアイテム", len(names))
+	label := names[0] if len(names) == 1 else fmt.tprintf(tr("%d 個のアイテム"), len(names))
 	append(&jobs, Job{pid = pid, kind = .Arc_Extract, label = strings.clone(label), dest = strings.clone(tmp), src = strings.clone(dest)})
-	toastf("「%s」を取り出しています…", label)
+	toastf(tr("「%s」を取り出しています…"), label)
 }
 
 // bsdtar finished: move what it wrote into the archive's folder (asking on same names).
@@ -217,7 +217,7 @@ arc_extract_done :: proc(j: Job, ok: bool) {
 	infos, err := os.read_all_directory_by_path(j.dest, context.temp_allocator)
 	if !ok || err != nil || len(infos) == 0 {
 		os.remove_all(j.dest)
-		toastf("「%s」を取り出せませんでした", j.label)
+		toastf(tr("「%s」を取り出せませんでした"), j.label)
 		return
 	}
 	srcs := make([dynamic]string, context.temp_allocator)

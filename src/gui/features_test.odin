@@ -1,6 +1,7 @@
 #+test
 package main
 
+import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -715,4 +716,20 @@ test_dupes :: proc(t: ^testing.T) {
 		testing.expect_value(t, groups[0].paths[1], root + "/one.bin")
 	}
 	testing.expect_value(t, files, 5)
+}
+
+@(test)
+test_english :: proc(t: ^testing.T) {
+	saved := ui_lang
+	defer ui_lang = saved
+	ui_lang = .Ja
+	testing.expect_value(t, tr("ゴミ箱"), "ゴミ箱")
+	ui_lang = .En
+	testing.expect_value(t, tr("ゴミ箱"), "Trash")
+	testing.expect_value(t, tr("readme.txt"), "readme.txt") // not a UI string: as it is
+	testing.expect_value(t, tr("自作のフォルダー"), "自作のフォルダー")
+	testing.expect_value(t, fmt.tprintf(tr("%d 個のアイテムを%s"), 3, tr("移動中…")), "3 items: moving…")
+	testing.expect_value(t, fmt.tprintf(tr("%d 個のファイルに「%s」を実行しています…"), 2, tr("白黒")), "Running “Grayscale” on 2 files…")
+	testing.expect_value(t, lang_from("en"), Ui_Lang.En)
+	testing.expect_value(t, lang_from("ja"), Ui_Lang.Ja)
 }

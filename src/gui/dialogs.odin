@@ -93,7 +93,7 @@ perm_cells :: proc(path: string, m: os.Permissions, x, y: f32) {
 		text(cx + px(2), y, ch, fs(13), FG if on else DIM, true)
 		if clicked(cell) {
 			nm := m ~ {f}
-			if err := os.change_mode(path, nm); err != nil do toastf("アクセス権を変えられません: %v", err)
+			if err := os.change_mode(path, nm); err != nil do toastf(tr("アクセス権を変えられません: %v"), err)
 		}
 		cx += px(18)
 	}
@@ -103,7 +103,7 @@ perm_cells :: proc(path: string, m: os.Permissions, x, y: f32) {
 full_date :: proc(t: i64) -> string {
 	tt := libc.time_t(t)
 	tm := libc.localtime(&tt)^
-	return fmt.tprintf("%d年%d月%d日 %02d:%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min)
+	return fmt.tprintf(tr("%d年%d月%d日 %02d:%02d"), tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min)
 }
 
 draw_props :: proc(W, H: f32) {
@@ -124,14 +124,14 @@ draw_props :: proc(W, H: f32) {
 	is := px(64)
 	if info.type == .Directory && !multi do folder_icon(r.x + px(24), r.y + px(24), is, 0, tint_of_mask(file_tags[first]))
 	else do file_icon(r.x + px(24), r.y + px(24), is, kind_of(first, info.mode), first)
-	title := fmt.tprintf("%d 個のアイテム", len(props.names)) if multi else filepath.base(first)
+	title := fmt.tprintf(tr("%d 個のアイテム"), len(props.names)) if multi else filepath.base(first)
 	text(r.x + px(104), r.y + px(52), ellipsize(title, fs(16), r.w - px(128), true), fs(16), FG, true)
 	done := sync.atomic_load(&props.done)
 	size := sync.atomic_load(&props.prog.done)
 	items := sync.atomic_load(&props.items)
-	size_s := fmt.tprintf("%s（%d バイト）", format_size(size), size)
+	size_s := fmt.tprintf(tr("%s（%d バイト）"), format_size(size), size)
 	if !done {
-		size_s = strings.concatenate({size_s, " 計算中…"}, context.temp_allocator)
+		size_s = strings.concatenate({size_s, tr(" 計算中…")}, context.temp_allocator)
 		redraw_in(125, r)
 	}
 	rows := make([dynamic][2]string, context.temp_allocator)
@@ -142,7 +142,7 @@ draw_props :: proc(W, H: f32) {
 	}
 	append(&rows, [2]string{"場所", filepath.dir(first)})
 	append(&rows, [2]string{"サイズ", size_s})
-	if info.type == .Directory || multi do append(&rows, [2]string{"内容", fmt.tprintf("%d 個のアイテム", items)})
+	if info.type == .Directory || multi do append(&rows, [2]string{tr("内容"), fmt.tprintf(tr("%d 個のアイテム"), items)})
 	if !multi {
 		append(&rows, [2]string{"更新日時", full_date(info.modification_time._nsec / 1_000_000_000)})
 		append(&rows, [2]string{"アクセス権", perm_string(info.mode)})
@@ -230,7 +230,7 @@ rename_pairs :: proc(pairs: [][2]string) -> (done: int, ok: bool) {
 	for pr, i in pairs {
 		t := fmt.tprintf("%s.gf-rename-%d", pr[0], i)
 		if os.rename(pr[0], t) != nil {
-			toastf("「%s」の名前を変更できません", filepath.base(pr[0]))
+			toastf(tr("「%s」の名前を変更できません"), filepath.base(pr[0]))
 			for t2, k in tmps do os.rename(t2, pairs[k][0]) // roll back
 			return 0, false
 		}
@@ -260,7 +260,7 @@ draw_batch :: proc(W, H: f32) {
 	rrect(r, px(14), POP_BG)
 	rrect(r, px(14), LINE, px(1))
 	olds, news, problem := batch_plan()
-	title := fmt.tprintf("%d 個のアイテムの名前を変更", len(olds))
+	title := fmt.tprintf(tr("%d 個のアイテムの名前を変更"), len(olds))
 	tw := f32(text_width(title, fs(16), true))
 	text(r.x + (r.w - tw) / 2, r.y + px(40), title, fs(16), FG, true)
 	er := Rect{r.x + px(24), r.y + px(60), r.w - px(48), px(36)}
@@ -274,7 +274,7 @@ draw_batch :: proc(W, H: f32) {
 		text(r.x + r.w / 2 + px(14), y, ellipsize(filepath.base(news[i]), fs(13), r.w / 2 - px(40)), fs(13), FG)
 		y += px(22)
 	}
-	if len(olds) > 5 do text(er.x, y, fmt.tprintf("ほか %d 個", len(olds) - 5), fs(12), DIM)
+	if len(olds) > 5 do text(er.x, y, fmt.tprintf(tr("ほか %d 個"), len(olds) - 5), fs(12), DIM)
 	if problem != "" && problem != " " do text(er.x, r.y + r.h - px(76), problem, fs(13), DANGER)
 	bw := (r.w - px(24 * 2 + 12)) / 2
 	by := r.y + r.h - px(24 + 36)

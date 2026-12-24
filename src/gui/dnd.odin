@@ -298,11 +298,11 @@ draw_drop_label :: proc(x, y: f32, own: bool, W, H: f32) {
 		} else {
 			move := drop_is_move() if own else .Shift in dd.mods
 			icon = 0xf061 if move else 0xf0c5 // arrow-right / copy
-			msg = fmt.tprintf("%s → %s", "移動" if move else "コピー", dd.name)
+			msg = fmt.tprintf("%s → %s", tr("移動") if move else tr("コピー"), dd.name)
 			hint = "Ctrl でコピー" if move else "Shift で移動"
 		}
 	case .Trash: icon, msg = I_TRASH, "ゴミ箱へ移動"
-	case .Tag:   icon, msg = I_TAG, fmt.tprintf("タグ「%s」を付ける", dd.name)
+	case .Tag:   icon, msg = I_TAG, fmt.tprintf(tr("タグ「%s」を付ける"), dd.name)
 	}
 	size := fs(13)
 	tw := f32(text_width(msg, size, true))

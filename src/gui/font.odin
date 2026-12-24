@@ -257,6 +257,10 @@ font_metrics :: proc(size: i32) -> (asc, desc: i32) {
 }
 
 text_width :: proc(s: string, size: i32, bold := false) -> i32 {
+	return text_width_raw(tr(s), size, bold)
+}
+
+text_width_raw :: proc(s: string, size: i32, bold := false) -> i32 {
 	w: i32
 	for r in s do w += get_glyph(r, size, bold).adv
 	return w

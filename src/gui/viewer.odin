@@ -404,7 +404,7 @@ document_text :: proc(path: string) -> string {
 		for m in zip_members(path) do if strings.has_prefix(m, "ppt/slides/slide") && strings.has_suffix(m, ".xml") do append(&slides, m)
 		slice.sort_by(slides[:], natural_less)
 		for m, i in slides {
-			fmt.sbprintf(&b, "── スライド %d ──\n", i + 1)
+			fmt.sbprintf(&b, tr("── スライド %d ──\n"), i + 1)
 			xml_text(unzip_member(path, m), &b)
 			strings.write_string(&b, "\n\n")
 		}
