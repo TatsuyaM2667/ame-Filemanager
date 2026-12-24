@@ -5,6 +5,8 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 import "core:time"
+import "core:log"
+import "core:sync"
 import "core:math"
 import "core:mem/virtual"
 
@@ -558,4 +560,42 @@ test_swipe :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(app.pending), 2)
 	testing.expect_value(t, app.pending[0].act, Act.Forward)
 	testing.expect_value(t, app.pending[1].act, Act.Back)
+}
+
+@(test)
+test_copy_queue :: proc(t: ^testing.T) {
+	root :: "/tmp/ame-fm-test-queue"
+	_ = os.remove_all(root)
+	defer _ = os.remove_all(root)
+	_ = os.make_directory_all(root + "/dst")
+	// earlier tests leave undo entries made with their (now gone) allocators
+	undo_stack, ops = {}, {}
+	defer undo_stack, ops = {}, {}
+	// two big (sparse) files: the second copy waits for the first, which is paused
+	for n in ([]string{root + "/a.bin", root + "/b.bin"}) {
+		f, _ := os.open(n, {.Write, .Create, .Trunc}, os.perm(0o644))
+		os.truncate(f, 80 << 20)
+		os.close(f)
+	}
+	start_op({root + "/a.bin"}, root + "/dst", false)
+	a := ops[len(ops) - 1]
+	sync.atomic_store(&a.prog.paused, true)
+	start_op({root + "/b.bin"}, root + "/dst", false)
+	b := ops[len(ops) - 1]
+	queued := false
+	for _ in 0 ..< 300 {
+		if sync.atomic_load(&b.queued) {queued = true; break}
+		time.sleep(10 * time.Millisecond)
+	}
+	testing.expectf(t, queued, "ops %d same %v a.fin %v b.fin %v dialog %v total %d", len(ops), a == b, sync.atomic_load(&a.finished), sync.atomic_load(&b.finished), app.dialog, sync.atomic_load(&b.prog.total))
+	testing.expect(t, !sync.atomic_load(&a.finished)) // paused
+	sync.atomic_store(&a.prog.paused, false)
+	for _ in 0 ..< 1000 {
+		if len(ops) == 0 do break
+		reap_ops()
+		time.sleep(10 * time.Millisecond)
+	}
+	testing.expect_value(t, len(ops), 0)
+	sa, _ := os.stat(root + "/dst/b.bin", context.temp_allocator)
+	testing.expect_value(t, sa.size, 80 << 20)
 }

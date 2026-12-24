@@ -388,6 +388,7 @@ empty_trash :: proc() -> OperationStatus {
 Progress :: struct {
 	total, done: i64,
 	cancel:      bool,
+	paused:      bool, // the copy waits between chunks (atomic)
 }
 
 // Total bytes under path (symlinks are not followed).
@@ -451,6 +452,7 @@ copy_tree_buf :: proc(src, dst: string, p: ^Progress, buf: []byte) -> OperationS
 		return st
 	}
 	for {
+		for sync.atomic_load(&p.paused) && !sync.atomic_load(&p.cancel) do time.sleep(100 * time.Millisecond)
 		if sync.atomic_load(&p.cancel) do return fail(out_f, dst, .Cancelled)
 		n, rerr := os.read(in_f, buf)
 		if n > 0 {

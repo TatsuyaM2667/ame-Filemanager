@@ -2,12 +2,15 @@ package main
 
 // Background copy/move with progress + cancel, and undo (Ctrl+Z) for file operations.
 
+import "base:runtime"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:sync"
+import "core:sys/posix"
 import "core:thread"
+import "core:time"
 import gf "../core"
 
 Op :: struct {
@@ -21,6 +24,57 @@ Op :: struct {
 	last_err: gf.OperationStatus,
 	th:       ^thread.Thread,
 	t0:       f32, // for the panel's slide-in
+	queued:   bool, // waiting for an earlier big copy onto the same disk (atomic)
+	sized:    bool, // its size is known (atomic)
+	big:      bool, // and it is big enough to queue (atomic)
+	dev:      u64,
+}
+
+// Big copies onto one disk run one after another (side by side they only make the disk
+// seek between them); small ones never wait. The line is in the order the copies started.
+@(private = "file") QUEUE_MIN :: 64 << 20
+@(private = "file") disk_line: [dynamic]^Op
+@(private = "file") disk_mu: sync.Mutex
+
+@(private = "file")
+join_disk_line :: proc(op: ^Op) {
+	st: posix.stat_t
+	if len(op.pairs) > 0 && posix.stat(strings.clone_to_cstring(filepath.dir(op.pairs[0][1]), context.temp_allocator), &st) == .OK {
+		op.dev = u64(st.st_dev)
+	}
+	sync.mutex_lock(&disk_mu)
+	if disk_line == nil do disk_line = make([dynamic]^Op, runtime.heap_allocator()) // shared with the workers
+	append(&disk_line, op)
+	sync.mutex_unlock(&disk_mu)
+}
+
+// Waits until no earlier copy to the same disk is big (or still being sized);
+// false: cancelled meanwhile.
+@(private = "file")
+wait_for_disk :: proc(op: ^Op) -> bool {
+	for {
+		ahead := false
+		sync.mutex_lock(&disk_mu)
+		for o in disk_line {
+			if o == op do break
+			if o.dev == op.dev && (sync.atomic_load(&o.big) || !sync.atomic_load(&o.sized)) {ahead = true; break}
+		}
+		sync.mutex_unlock(&disk_mu)
+		sync.atomic_store(&op.queued, ahead)
+		if !ahead do return true
+		if sync.atomic_load(&op.prog.cancel) do return false
+		time.sleep(200 * time.Millisecond)
+	}
+}
+
+@(private = "file")
+leave_disk_line :: proc(op: ^Op) {
+	sync.mutex_lock(&disk_mu)
+	defer sync.mutex_unlock(&disk_mu)
+	for o, i in disk_line do if o == op {
+		ordered_remove(&disk_line, i)
+		return
+	}
 }
 
 ops: [dynamic]^Op
@@ -108,6 +162,7 @@ launch_op :: proc(items: [dynamic]Plan_Item, move: bool, cleanup: string) {
 		free_op(op)
 		return
 	}
+	join_disk_line(op)
 	op.th = thread.create_and_start_with_poly_data(op, op_worker)
 	append(&ops, op)
 }
@@ -318,6 +373,15 @@ op_worker :: proc(op: ^Op) {
 	total: i64
 	for i in todo do total += gf.tree_size(op.pairs[i][0], &op.prog)
 	sync.atomic_store(&op.prog.total, total)
+	if total >= QUEUE_MIN do sync.atomic_store(&op.big, true)
+	sync.atomic_store(&op.sized, true)
+	if sync.atomic_load(&op.big) {
+		if !wait_for_disk(op) {
+			fail(op, .Cancelled)
+			clear(&todo)
+		}
+		wake() // the panel shows it running
+	}
 	for i in todo {
 		pr := op.pairs[i]
 		st := merge_tree(pr[0], pr[1], &op.prog) if op.hows[i] == .Merge else gf.copy_tree(pr[0], pr[1], &op.prog)
@@ -328,6 +392,7 @@ op_worker :: proc(op: ^Op) {
 		}
 		free_all(context.temp_allocator)
 	}
+	leave_disk_line(op)
 	sync.atomic_store(&op.finished, true)
 	wake()
 }
@@ -425,12 +490,15 @@ draw_ops :: proc(W, H: f32) -> f32 {
 		total := sync.atomic_load(&op.prog.total)
 		done := sync.atomic_load(&op.prog.done)
 		frac := f32(done) / f32(total) if total > 0 else 0
+		paused := sync.atomic_load(&op.prog.paused)
 		label := fmt_items(len(op.pairs), "移動中…" if op.move else "コピー中…")
+		if sync.atomic_load(&op.queued) do label = "待機中: 同じディスクへの前のコピーが先"
+		else if paused do label = fmt_items(len(op.pairs), "一時停止中")
 		text(r.x + px(14), r.y + px(24), label, fs(13), FG, true)
 		info := strings.concatenate({format_size(done), " / ", format_size(total)}, context.temp_allocator) if total > 0 else "準備中…"
 		iw := f32(text_width(info, fs(11)))
-		text(r.x + r.w - px(48) - iw, r.y + px(24), info, fs(11), DIM)
-		bar := Rect{r.x + px(14), r.y + px(38), r.w - px(64), px(6)}
+		text(r.x + r.w - px(80) - iw, r.y + px(24), info, fs(11), DIM)
+		bar := Rect{r.x + px(14), r.y + px(38), r.w - px(96), px(6)}
 		rrect(bar, px(3), tint(26))
 		if total > 0 do rrect({bar.x, bar.y, max(bar.w * frac, px(6)), bar.h}, px(3), ACCENT)
 		else {
@@ -442,6 +510,10 @@ draw_ops :: proc(W, H: f32) -> f32 {
 		if hovering(cb) do rrect(cb, px(15), HOVER)
 		glyph_center(cb, I_CLOSE, fs(12), FG)
 		if clicked(cb) do sync.atomic_store(&op.prog.cancel, true)
+		pb := Rect{cb.x - px(32), cb.y, cb.w, cb.h}
+		if hovering(pb) do rrect(pb, px(15), HOVER)
+		glyph_center(pb, I_PLAY if paused else I_PAUSE, fs(11), FG)
+		if clicked(pb) do sync.atomic_store(&op.prog.paused, !paused)
 		draw_alpha = 255
 		redraw_in(50 if total == 0 else 125, r) // the bar moves on its own: 8 updates/s (the shimmer 20)
 		y -= h + px(8)
