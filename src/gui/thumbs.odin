@@ -9,6 +9,7 @@ import "core:image"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "core:sys/posix"
 
 THUMB_SIZE :: 128
 MAX_THUMBS :: 240 // ~15 MB at most
@@ -108,12 +109,22 @@ thumb_get :: proc(path: string, mtime: i64, kind: Kind) -> ^Thumb {
 		thumbs[strings.clone(path)] = Thumb{state = .Failed, used = frame_no}
 		return nil
 	}
-	if !have_tool("ffmpeg") || thumb_jobs >= MAX_THUMB_JOBS do return nil
+	// PDFs and SVGs: our own renderer process (poppler / librsvg, sandboxed by rlimits);
+	// the rest: ffmpeg
+	ext := strings.to_lower(filepath.ext(path), context.temp_allocator)
+	own := kind == .Pdf || ext == ".svg"
+	if (!own && !have_tool("ffmpeg")) || thumb_jobs >= MAX_THUMB_JOBS do return nil
 	_ = os.make_directory_all(filepath.dir(cp))
 	tmp := strings.concatenate({cp, ".tmp.png"})
-	// video: a representative frame; audio: the embedded album art (its "video" stream)
-	vf := "thumbnail,scale=128:128:force_original_aspect_ratio=decrease" if kind == .Video else "scale=128:128:force_original_aspect_ratio=decrease"
-	pid := spawn({"ffmpeg", "-nostdin", "-v", "error", "-y", "-i", path, "-an", "-frames:v", "1", "-vf", vf, "-pix_fmt", "rgba", tmp})
+	pid: posix.pid_t
+	if own {
+		exe, _ := os.get_executable_path(context.temp_allocator)
+		pid = spawn({exe, "--render", "thumb", path, tmp})
+	} else {
+		// video: a representative frame; audio: the embedded album art (its "video" stream)
+		vf := "thumbnail,scale=128:128:force_original_aspect_ratio=decrease" if kind == .Video else "scale=128:128:force_original_aspect_ratio=decrease"
+		pid = spawn({"ffmpeg", "-nostdin", "-v", "error", "-y", "-i", path, "-an", "-frames:v", "1", "-vf", vf, "-pix_fmt", "rgba", tmp})
+	}
 	if pid == 0 {
 		delete(tmp)
 		return nil

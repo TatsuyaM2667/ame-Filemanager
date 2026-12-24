@@ -1824,7 +1824,7 @@ draw_body :: proc() {
 			is := px(64) * pop
 			ix, iy := r.x + (r.w - is) / 2, r.y + px(8) - (is - px(64)) / 2
 			th: ^Thumb
-			if !e.is_dir && (e.kind == .Image || e.kind == .Video || e.kind == .Audio) && !in_archive() do th = thumb_get(full_path(e.name), e.mtime, e.kind)
+			if !e.is_dir && (e.kind == .Image || e.kind == .Video || e.kind == .Audio || e.kind == .Pdf) && !in_archive() do th = thumb_get(full_path(e.name), e.mtime, e.kind)
 			if e.is_dir {
 				pi := place_icon_for(full_path(e.name))
 				folder_icon(ix, iy, is, pi, tint_of(e.name))
@@ -1846,7 +1846,7 @@ draw_body :: proc() {
 			is := px(28) * pop
 			ix, iy := r.x + px(16) - (is - px(28)) / 2, r.y + (r.h - is) / 2
 			th: ^Thumb
-			if !e.is_dir && (e.kind == .Image || e.kind == .Video || e.kind == .Audio) && !in_archive() do th = thumb_get(full_path(e.name), e.mtime, e.kind)
+			if !e.is_dir && (e.kind == .Image || e.kind == .Video || e.kind == .Audio || e.kind == .Pdf) && !in_archive() do th = thumb_get(full_path(e.name), e.mtime, e.kind)
 			if e.is_dir {
 				folder_icon(ix, iy, is, 0, tint_of(e.name))
 			} else if th != nil do draw_thumb(ix, iy, is, th, e.kind)

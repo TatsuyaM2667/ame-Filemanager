@@ -10,6 +10,8 @@ package main
 //   archives → bsdtar listing, folders → their contents, anything else → hex dump
 
 import "core:c"
+import "core:image"
+import "core:image/png"
 import "core:strconv"
 import "core:sys/posix"
 import "core:dynlib"
@@ -205,6 +207,8 @@ render_helper_main :: proc(args: []string) -> int {
 		img, w, h = _pdf_render(doc, page, clamp(num(args[3]), 16, 8192))
 	case len(args) == 3 && args[0] == "svg":
 		img, w, h = _svg_render(args[1], clamp(num(args[2]), 16, 8192))
+	case len(args) == 3 && args[0] == "thumb": // PDF's first page / SVG as a 128 px PNG (thumbs.odin)
+		return 0 if render_thumb(args[1], args[2]) else 1
 	case:
 		return 2
 	}
@@ -264,6 +268,30 @@ helper_image :: proc(args: ..string) -> (img: []u32, w, h: int) {
 	img = make([]u32, iw * ih)
 	copy(slice.to_bytes(img), px)
 	return img, iw, ih
+}
+
+// In the helper: a thumbnail of a PDF (first page) or SVG, fitted in 128×128, saved as PNG.
+@(private = "file")
+render_thumb :: proc(path, out: string) -> bool {
+	img: []u32
+	w, h: int
+	if strings.to_lower(filepath.ext(path), context.temp_allocator) == ".pdf" {
+		doc, pages := _pdf_open(path)
+		if doc == nil || pages < 1 do return false
+		img, w, h = _pdf_render(doc, 0, THUMB_SIZE)
+		if h > THUMB_SIZE && h > 0 do img, w, h = _pdf_render(doc, 0, max(THUMB_SIZE * w / h, 8)) // tall page: fit the height
+	} else {
+		img, w, h = _svg_render(path, THUMB_SIZE)
+	}
+	if img == nil || w <= 0 || h <= 0 do return false
+	rgba := make([dynamic]u8, w * h * 4)
+	for p, i in img { // premultiplied ARGB → straight RGBA
+		a := p >> 24
+		un :: proc(c, a: u32) -> u8 {return u8(min(c * 255 / a, 255)) if a > 0 else 0}
+		rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], rgba[i * 4 + 3] = un((p >> 16) & 255, a), un((p >> 8) & 255, a), un(p & 255, a), u8(a)
+	}
+	im := image.Image{width = w, height = h, channels = 4, depth = 8, pixels = rgba}
+	return png.save_to_file(out, &im) == nil
 }
 
 // The viewer's handle for an open PDF: just its path (each page is rendered by a helper).
