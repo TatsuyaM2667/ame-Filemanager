@@ -4,7 +4,7 @@ package main
 // removal (the package, its now-unneeded dependencies and its settings).
 //   Linux: apk (Alpine, Chimera) · pacman (Arch) · dpkg/apt (Debian, Ubuntu) · rpm with
 //   dnf/zypper (Fedora, openSUSE) · xbps (Void) · Flatpak — FreeBSD pkg — OpenBSD pkg_info —
-//   NetBSD pkgsrc — macOS Homebrew (each build has only its own: pkgs_<os>.odin)
+//   NetBSD pkgsrc (each build has only its own: pkgs_<os>.odin)
 // Databases are read directly where they are plain text (fast, no root); others via their
 // query tool. Removal runs in a terminal through doas / sudo / pkexec, so the user sees the
 // exact command and types the password there — never a shell string, never silently.
@@ -21,11 +21,11 @@ import "core:sync"
 import "core:thread"
 
 Pkg_Manager :: enum u8 {
-	Apk, Pacman, Dpkg, Rpm, Xbps, Pkg, Flatpak, Pkg_Add, Pkgsrc, Brew, Windows,
+	Apk, Pacman, Dpkg, Rpm, Xbps, Pkg, Flatpak, Pkg_Add, Pkgsrc, Windows,
 }
 
 PKG_MANAGER_NAMES := [Pkg_Manager]string {
-	.Apk = "apk", .Pacman = "pacman", .Dpkg = "apt", .Rpm = "rpm", .Xbps = "xbps", .Pkg = "pkg", .Flatpak = "Flatpak", .Pkg_Add = "pkg_add", .Pkgsrc = "pkgsrc", .Brew = "Homebrew", .Windows = "Windows",
+	.Apk = "apk", .Pacman = "pacman", .Dpkg = "apt", .Rpm = "rpm", .Xbps = "xbps", .Pkg = "pkg", .Flatpak = "Flatpak", .Pkg_Add = "pkg_add", .Pkgsrc = "pkgsrc", .Windows = "Windows",
 }
 
 Package :: struct {
@@ -171,10 +171,6 @@ uninstall_argv :: proc(p: Package) -> (argv: [dynamic]string, ok: bool) {
 		append(&argv, "flatpak", "uninstall", "--system" if p.system else "--user", "--delete-data", p.name)
 		return argv, true
 	}
-	if p.manager == .Brew { // Homebrew refuses to run as root
-		append(&argv, "brew", "uninstall", p.name)
-		return argv, true
-	}
 	switch {
 	case have_tool("doas"):   append(&argv, "doas")
 	case have_tool("sudo"):   append(&argv, "sudo")
@@ -197,7 +193,7 @@ uninstall_argv :: proc(p: Package) -> (argv: [dynamic]string, ok: bool) {
 	case .Pkgsrc:
 		if have_tool("pkgin") do append(&argv, "pkgin", "-y", "remove", p.name)
 		else do append(&argv, "pkg_delete", p.name)
-	case .Flatpak, .Brew, .Windows:
+	case .Flatpak, .Windows:
 	}
 	return argv, true
 }

@@ -3,10 +3,10 @@
 **English** | [日本語](README.ja.md)
 
 A translucent, GNOME Files–style file manager written in pure **Odin**, with Filee-style
-drag-to-convert built in. It talks to the window system directly — Wayland, X11, AppKit on macOS
-or Win32 on Windows; no GTK, no SDL, no GPU context — so it idles at **0% CPU and about 20–35 MB of
-RAM** (most of it is the window's own pixels). Each build carries only its own system's code and
-libraries: the Wayland build has no X11 in it, the macOS one no D-Bus, the Windows one no POSIX.
+drag-to-convert built in. It talks to the window system directly — Wayland, X11 or Win32 on
+Windows; no GTK, no SDL, no GPU context — so it idles at **0% CPU and about 20–35 MB of RAM** (most
+of it is the window's own pixels). Each build carries only its own system's code and libraries:
+the Wayland build has no X11 in it, the Windows one no POSIX or D-Bus.
 
 ## Features
 
@@ -188,19 +188,6 @@ Fedora: `libX11-devel libXext-devel`, Arch: `libx11 libxext`). Input methods go 
 (X11 comes with the base system). NetBSD: `pkgin install freetype2 libarchive ffmpeg` and Odin built from
 source. The package page reads `pkg_info`; removals run through doas or sudo.
 
-### macOS
-
-```bash
-brew install freetype
-brew install --cask font-symbols-only-nerd-font   # icons
-./install-macos.sh            # → ~/Applications/Ame-FileManager.app
-```
-
-An AppKit window (the system draws the shadow and rounded corners), the Finder's trash
-(items keep where they came from, so undo puts them back), the system fonts (SF, Hiragino),
-`open` for opening files and `diskutil eject` for drives. SMB servers mount through the
-system under `/Volumes`; SFTP needs sshfs (macFUSE). The package page lists Homebrew.
-
 ### Windows
 
 ```powershell
@@ -269,11 +256,11 @@ A file manager opens files that came from elsewhere every day, so:
 ## Layout
 
 ```
-src/core/    Odin core: file operations, trash per OS (freedesktop, Finder, Recycle Bin)
+src/core/    Odin core: file operations, trash per OS (freedesktop, Recycle Bin)
              (also built as a C-ABI library for the CLI)
-src/gui/     Odin GUI: window backends — Wayland (wl.odin), X11 (x11.odin), macOS
-             (cocoa_darwin.odin), Windows (win32_windows.odin), shared parts in plat.odin —;
-             per-OS files (*_linux, *_bsd, *_darwin, *_windows, *_unix: processes, folders,
+src/gui/     Odin GUI: window backends — Wayland (wl.odin), X11 (x11.odin), Windows
+             (win32_windows.odin), shared parts in plat.odin —; per-OS files (*_linux,
+             *_bsd, *_windows, *_unix: processes, folders,
              terminal, mounts, packages, fonts); renderer (draw.odin), fonts (font.odin),
              SVG rasterizer (svg.odin), app (app.odin), conversion (convert.odin),
              preview / viewer (+ the --render helper), archives, music, sorting (sorting.odin),

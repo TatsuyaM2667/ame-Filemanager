@@ -1,4 +1,4 @@
-#+build freebsd, openbsd, netbsd, darwin
+#+build freebsd, openbsd, netbsd
 package main
 
 import "core:mem"
@@ -6,7 +6,7 @@ import "core:os"
 import "core:strings"
 
 // No /proc here: mount(8) prints the table. Two shapes:
-//   FreeBSD / OpenBSD / macOS:  /dev/ada0p2 on / (ufs, local, soft-updates)
+//   FreeBSD / OpenBSD:  /dev/ada0p2 on / (ufs, local, soft-updates)
 //   NetBSD:                     /dev/wd0a on / type ffs (local)
 read_mounts :: proc(out: ^[dynamic]Mount, a: mem.Allocator) {
 	_, stdout, _, err := os.process_exec({command = {"mount"}}, context.temp_allocator)

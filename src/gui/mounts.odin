@@ -27,14 +27,14 @@ mount_table :: proc() -> []Mount {
 // Removable media and the like: where a desktop mounts what is plugged in.
 is_media_dir :: proc(dir: string) -> bool {
 	when ODIN_OS == .Windows do return drive_is_removable(dir)
-	for p in ([]string{"/run/media/", "/media/", "/mnt/", "/Volumes/"}) do if strings.has_prefix(dir, p) do return true
+	for p in ([]string{"/run/media/", "/media/", "/mnt/"}) do if strings.has_prefix(dir, p) do return true
 	return false
 }
 
-// A local disk worth showing on the storage page (not /boot, not macOS's system volumes).
+// A local disk worth showing on the storage page (not /boot).
 is_disk :: proc(m: Mount) -> bool {
 	when ODIN_OS == .Windows do return m.type == "fixed" || m.type == "removable"
-	return strings.has_prefix(m.dev, "/dev/") && !strings.has_prefix(m.dir, "/boot") && !strings.has_prefix(m.dir, "/System/Volumes/")
+	return strings.has_prefix(m.dev, "/dev/") && !strings.has_prefix(m.dir, "/boot")
 }
 
 // What to call it in the sidebar.

@@ -129,7 +129,7 @@ font_init :: proc() -> bool {
 
 @(private = "file")
 fc_match :: proc(pattern: string) -> FT_Face {
-	when ODIN_OS == .Darwin || ODIN_OS == .Windows do return nil // no fontconfig there
+	when ODIN_OS == .Windows do return nil // no fontconfig there
 	_, out, _, err := os.process_exec({command = {"fc-match", "-f", "%{file}", pattern}}, context.temp_allocator)
 	if err != nil || len(out) == 0 do return nil
 	return open_first({string(out)})

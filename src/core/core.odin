@@ -45,7 +45,7 @@ OperationStatus :: enum i32 {
 // Internal Helpers
 // ============================================================================
 
-// errno values shared by Linux, the BSDs and macOS
+// errno values shared by Linux and the BSDs
 @(private) EPERM :: 1
 @(private) ENOENT :: 2
 @(private) EACCES :: 13
@@ -209,7 +209,7 @@ get_file_info :: proc(path: string) -> (FileInfo, OperationStatus) {
 }
 
 // ============================================================================
-// Trash: trash_<os>.odin (freedesktop.org layout, or the Finder's ~/.Trash on macOS)
+// Trash: trash_<os>.odin (freedesktop.org layout, or the Windows Recycle Bin)
 // ============================================================================
 
 // ============================================================================

@@ -1,4 +1,4 @@
-#+build linux, freebsd, openbsd, netbsd, darwin
+#+build linux, freebsd, openbsd, netbsd
 package main
 
 // The terminal panel's program on a Unix pseudo-terminal (pty_windows.odin: ConPTY).

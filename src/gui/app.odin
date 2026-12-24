@@ -2412,7 +2412,7 @@ dump_frame :: proc(path: string) {
 main :: proc() {
 	if len(os.args) >= 2 && os.args[1] == "--render" do os.exit(render_helper_main(os.args[2:])) // document renderer (viewer.odin)
 	if len(os.args) >= 2 && os.args[1] == "--hold" do os.exit(hold_main(os.args[2:])) // inside a removal's terminal (pkgs.odin)
-	when ODIN_OS != .Darwin && ODIN_OS != .Windows {
+	when ODIN_OS != .Windows {
 		if len(os.args) >= 2 && os.args[1] == "--portal" do os.exit(portal_main()) // the file chooser service (portal.odin)
 	}
 	settings_load() // config.ame: theme, keys, actions

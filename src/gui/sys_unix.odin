@@ -1,4 +1,4 @@
-#+build linux, freebsd, openbsd, netbsd, darwin
+#+build linux, freebsd, openbsd, netbsd
 package main
 
 // Processes and waiting, the Unix way (sys_windows.odin has the Windows one).

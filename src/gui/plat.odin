@@ -2,8 +2,7 @@ package main
 
 // What every window backend shares: events, keys, the frame buffer. Each build has exactly
 // one backend, chosen by the target OS (and -define:X11=true for X11 instead of Wayland):
-//   wl.odin (Wayland: Linux, BSDs) · x11.odin (X11: Linux, BSDs) · cocoa_darwin.odin (macOS)
-//   · win32_windows.odin (Windows). Nothing of the others is compiled in or linked.
+//   wl.odin (Wayland: Linux, BSDs) · x11.odin (X11: Linux, BSDs) · win32_windows.odin (Windows). Nothing of the others is compiled in or linked.
 
 import "base:runtime"
 import "core:fmt"
@@ -13,11 +12,7 @@ import "core:time"
 X11 :: #config(X11, false)
 
 // What opening the window needs, for the message when it can't.
-PLAT_NEEDS :: "no window server" when ODIN_OS == .Darwin || ODIN_OS == .Windows else "DISPLAY not set or the X server refused" when X11 else "WAYLAND_DISPLAY not set or the compositor lacks xdg-shell"
-
-when ODIN_OS != .Darwin {
-	system_language :: proc() -> string {return ""} // the locale variables say it
-}
+PLAT_NEEDS :: "no window server" when ODIN_OS == .Windows else "DISPLAY not set or the X server refused" when X11 else "WAYLAND_DISPLAY not set or the compositor lacks xdg-shell"
 
 // The top of the tree a path is in: "/" — or its drive, "C:\\", on Windows.
 root_of :: proc(path: string) -> string {
@@ -29,7 +24,7 @@ root_of :: proc(path: string) -> string {
 TAR :: "tar" when ODIN_OS == .Windows else "bsdtar"
 
 // Opens a file or folder in the app the system picks for it.
-OPEN_TOOL :: "open" when ODIN_OS == .Darwin else "explorer.exe" when ODIN_OS == .Windows else "xdg-open"
+OPEN_TOOL :: "explorer.exe" when ODIN_OS == .Windows else "xdg-open"
 
 // xkb keysyms used by the app
 K_BACKSPACE :: 0xff08
