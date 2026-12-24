@@ -83,27 +83,12 @@ server_mountpoint :: proc(s: string) -> string {
 	return p
 }
 
-// From the mount table when there is one (Linux): stat() on a dead network mount can hang
-// the UI. Elsewhere (FreeBSD) a mount point sits on another device than its parent.
+// From the mount table, not stat(): stat() on a dead network mount can hang the UI.
 is_mounted :: proc(dir: string) -> bool {
 	if dir == "" do return false
 	if on_gvfs(dir) do return os.is_dir(dir) // a folder in gvfs's one FUSE mount, there while connected
-	@(static) table: string
-	@(static) read_at: i64
-	if ticks_ms() - read_at > 1000 {
-		delete(table)
-		data, err := os.read_entire_file_from_path("/proc/self/mounts", context.allocator)
-		table = string(data) if err == nil else ""
-		read_at = ticks_ms()
-	}
-	if table != "" {
-		esc, _ := strings.replace_all(dir, " ", "\\040", context.temp_allocator)
-		return strings.contains(table, strings.concatenate({" ", esc, " "}, context.temp_allocator))
-	}
-	a, b: posix.stat_t
-	if posix.stat(strings.clone_to_cstring(dir, context.temp_allocator), &a) != .OK do return false
-	if posix.stat(strings.clone_to_cstring(filepath.dir(dir), context.temp_allocator), &b) != .OK do return false
-	return a.st_dev != b.st_dev
+	for m in mount_table() do if m.dir == dir do return true
+	return false
 }
 
 begin_connect :: proc() {

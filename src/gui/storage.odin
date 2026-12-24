@@ -56,17 +56,8 @@ refresh_disks :: proc() {
 	clear(&st.disks)
 	mounts := make([dynamic]string, context.temp_allocator)
 	append(&mounts, "/", app.home)
-	if data, err := os.read_entire_file_from_path("/proc/self/mounts", context.temp_allocator); err == nil {
-		text := string(data)
-		for line in strings.split_lines_iterator(&text) {
-			f := strings.fields(line, context.temp_allocator)
-			if len(f) >= 2 && strings.has_prefix(f[0], "/dev/") && !strings.has_prefix(f[1], "/boot") {
-				mp, _ := strings.replace_all(f[1], "\\040", " ", context.temp_allocator)
-				append(&mounts, mp)
-			}
-		}
-	} else if infos, err2 := os.read_all_directory_by_path("/media", context.temp_allocator); err2 == nil { // FreeBSD
-		for fi in infos do if fi.type == .Directory do append(&mounts, fi.fullpath)
+	for m in mount_table() {
+		if strings.has_prefix(m.dev, "/dev/") && !strings.has_prefix(m.dir, "/boot") && !strings.has_prefix(m.dir, "/System/Volumes/") do append(&mounts, m.dir)
 	}
 	seen := make(map[u64]bool, 8, context.temp_allocator)
 	for mp in mounts {

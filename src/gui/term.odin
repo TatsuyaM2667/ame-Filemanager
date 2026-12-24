@@ -524,16 +524,8 @@ term_kill :: proc(t: ^Term) {
 // The shell is waiting at its prompt (no program of its own in the foreground).
 term_idle :: proc(t: ^Term) -> bool {return t != nil && !t.exited && posix.tcgetpgrp(t.fd) == t.pid}
 
-// The shell's current folder (Linux: /proc), "" if unknown.
-term_cwd :: proc(t: ^Term) -> string {
-	when ODIN_OS == .Linux {
-		buf: [4096]u8
-		link := strings.clone_to_cstring(fmt.tprintf("/proc/%d/cwd", t.pid), context.temp_allocator)
-		n := posix.readlink(link, &buf[0], len(buf))
-		if n > 0 do return strings.clone(string(buf[:n]), context.temp_allocator)
-	}
-	return ""
-}
+// The shell's current folder, "" if unknown (proc_cwd_<os>.odin).
+term_cwd :: proc(t: ^Term) -> string {return proc_cwd(t.pid)}
 
 // ---------------------------------------------------------------------------
 // The panel

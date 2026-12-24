@@ -107,21 +107,10 @@ refresh_devices :: proc() {
 	for d in devices {delete(d.label); delete(d.path); delete(d.dev)}
 	clear(&devices)
 	mounted := make(map[string]string, context.temp_allocator) // dev -> mount point
-	if data, err := os.read_entire_file_from_path("/proc/self/mounts", context.temp_allocator); err == nil {
-		text := string(data)
-		for line in strings.split_lines_iterator(&text) {
-			f := strings.fields(line, context.temp_allocator)
-			if len(f) < 2 do continue
-			mp := strings.replace_all(f[1], "\\040", " ", context.temp_allocator) or_else f[1]
-			if strings.has_prefix(mp, "/run/media/") || strings.has_prefix(mp, "/media/") || strings.has_prefix(mp, "/mnt/") {
-				mounted[f[0]] = mp
-				append(&devices, Device{strings.clone(filepath.base(mp)), strings.clone(mp), strings.clone(f[0])})
-			}
-		}
-	} else {
-		// FreeBSD: automounted media show up as directories under /media
-		if infos, err2 := os.read_all_directory_by_path("/media", context.temp_allocator); err2 == nil {
-			for fi in infos do if fi.type == .Directory do append(&devices, Device{strings.clone(fi.name), strings.clone(fi.fullpath), strings.clone("")})
+	for m in mount_table() {
+		if is_media_dir(m.dir) {
+			mounted[m.dev] = m.dir
+			append(&devices, Device{strings.clone(filepath.base(m.dir)), strings.clone(m.dir), strings.clone(m.dev)})
 		}
 	}
 	gvfs_devices()

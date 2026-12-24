@@ -1,3 +1,4 @@
+#+build freebsd, openbsd, netbsd, darwin
 package main
 
 import "core:sys/kqueue"
