@@ -8,6 +8,7 @@ import "core:fmt"
 import "core:path/filepath"
 import "core:slice"
 import "core:strings"
+import "core:time"
 import "core:unicode/utf8"
 
 Cmd :: struct {
@@ -330,6 +331,12 @@ palette_items :: proc() -> [dynamic]Pal_Item {
 		keys := ""
 		for b in bindings do if b.cmd == i {keys = chord_name(b.chord); break}
 		append(&out, Pal_Item{c.label, keys, c.act, c.arg, s, ""})
+	}
+	if q != "" { // frequently used folders
+		for f in frecent_matches(q, time.time_to_unix(time.now()), 6) {
+			label := strings.concatenate({"フォルダー: ", tilde_path(f.path)}, context.temp_allocator)
+			append(&out, Pal_Item{label, "", .Navigate, 0, 60 + int(min(f.score, 39)), f.path})
+		}
 	}
 	for a, i in cfg.actions {
 		label := strings.concatenate({"アクション: ", a.name}, context.temp_allocator)

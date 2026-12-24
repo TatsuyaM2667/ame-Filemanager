@@ -510,6 +510,7 @@ go_to :: proc(path: string, mode := Nav.Push, select_name := "") -> bool {
 	}
 	app.cwd = new_cwd
 	apply_folder_prefs(p)
+	if mode != .Replace && filepath.is_abs(p) && !in_trash() do frecent_visit(p, time.time_to_unix(time.now()))
 	if mode != .Replace {
 		app.scroll, app.scroll_to = 0, 0
 		for k in app.expanded do delete(k)
@@ -2222,6 +2223,10 @@ on_key :: proc(ev: Ev) {
 				app.edit_focus = .None
 				p := strings.clone(strings.trim_space(edit_str(&app.path_edit)), context.temp_allocator)
 				if strings.has_prefix(p, "~") do p = strings.concatenate({app.home, p[1:]}, context.temp_allocator)
+				// not a path here: words of a folder name → the folder used most (like zoxide's z)
+				if !filepath.is_abs(p) && !os.is_dir(full_path(p)) {
+					if m := frecent_matches(p, time.time_to_unix(time.now()), 1); len(m) > 0 do p = m[0].path
+				}
 				push(.Navigate, 0, p)
 			} else if app.edit_focus == .Chooser {
 				chooser_accept() // the save name: Enter saves
@@ -2401,6 +2406,7 @@ main :: proc() {
 	if len(os.args) >= 2 && os.args[1] == "--hold" do os.exit(hold_main(os.args[2:])) // inside a removal's terminal (pkgs.odin)
 	if len(os.args) >= 2 && os.args[1] == "--portal" do os.exit(portal_main()) // the file chooser service (portal.odin)
 	settings_load() // config.ame: theme, keys, actions
+	frecent_load()
 
 	if !font_init() {
 		fmt.eprintln("Ame-FileManager: no usable font found")
@@ -2651,6 +2657,7 @@ main :: proc() {
 		}
 		remove_range(&events, 0, n)
 	}
+	frecent_save()
 	// leave nothing running behind
 	music_stop()
 	term_shutdown()

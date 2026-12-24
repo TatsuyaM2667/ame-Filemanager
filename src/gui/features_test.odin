@@ -660,3 +660,25 @@ test_snapshot_versions :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(vs), 1)
 	if len(vs) == 1 do testing.expect_value(t, vs[0].snap, "12")
 }
+
+@(test)
+test_frecent :: proc(t: ^testing.T) {
+	root :: "/tmp/ame-fm-test-frecent"
+	_ = os.remove_all(root)
+	defer _ = os.remove_all(root)
+	for d in ([]string{root + "/work/ame-filemanager", root + "/work/ame-shell", root + "/old/ame-notes"}) do _ = os.make_directory_all(d)
+	now := i64(1_800_000_000)
+	for _ in 0 ..< 3 do frecent_visit(root + "/work/ame-filemanager", now)
+	frecent_visit(root + "/work/ame-shell", now)
+	for _ in 0 ..< 9 do frecent_visit(root + "/old/ame-notes", now - 30 * 86400) // often, but long ago
+	m := frecent_matches("ame", now)
+	testing.expect(t, len(m) >= 3)
+	if len(m) >= 3 do testing.expect_value(t, m[0].path, root + "/work/ame-filemanager")
+	m = frecent_matches("work shell", now) // words in order, the last in the folder's name
+	testing.expect(t, len(m) == 1 && m[0].path == root + "/work/ame-shell")
+	m = frecent_matches("work", now) // only in a parent: not a match
+	for f in m do testing.expect(t, !strings.has_prefix(f.path, root + "/work/ame"))
+	_ = os.remove_all(root + "/work/ame-shell")
+	m = frecent_matches("shell", now) // gone folders are left out
+	for f in m do testing.expect(t, f.path != root + "/work/ame-shell")
+}
