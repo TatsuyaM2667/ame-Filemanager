@@ -12,6 +12,16 @@ import "core:time"
 
 X11 :: #config(X11, false)
 
+// What opening the window needs, for the message when it can't.
+PLAT_NEEDS :: "no window server" when ODIN_OS == .Darwin else "DISPLAY not set or the X server refused" when X11 else "WAYLAND_DISPLAY not set or the compositor lacks xdg-shell"
+
+when ODIN_OS != .Darwin {
+	system_language :: proc() -> string {return ""} // the locale variables say it
+}
+
+// Opens a file or folder in the app the system picks for it.
+OPEN_TOOL :: "open" when ODIN_OS == .Darwin else "xdg-open"
+
 // xkb keysyms used by the app
 K_BACKSPACE :: 0xff08
 K_TAB :: 0xff09
@@ -161,4 +171,14 @@ url_decode :: proc(s: string, allocator: runtime.Allocator) -> string {
 		} else do strings.write_byte(&b, s[i])
 	}
 	return strings.to_string(b)
+}
+
+// file:///a%20b → /a b; a plain path stays as it is; other URIs → "".
+uri_path :: proc(uri: string) -> string {
+	if strings.has_prefix(uri, "/") do return uri
+	if !strings.has_prefix(uri, "file://") do return ""
+	p := uri[7:]
+	if i := strings.index_byte(p, '/'); i > 0 do p = p[i:] // file://host/path
+	else if i < 0 do return ""
+	return url_decode(p, context.temp_allocator)
 }

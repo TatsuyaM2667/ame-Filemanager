@@ -118,6 +118,10 @@ server_open :: proc(s: string) {
 		return
 	}
 	if is_uri_server(s) {
+		when ODIN_OS == .Darwin { // the system mounts it under /Volumes (asking for the password itself)
+			if spawn({OPEN_TOOL, s}) != 0 do toastf(tr("「%s」に接続しています…"), s)
+			return
+		}
 		if !have_tool("gio") {
 			toastf(tr("SMB などの接続には gvfs が必要です（apk add gvfs gvfs-smb / pacman -S gvfs gvfs-smb）"))
 			return

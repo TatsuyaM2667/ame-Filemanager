@@ -14,6 +14,7 @@ SLIM="-Wl,--gc-sections -Wl,-s"
 # smaller binary: no file/line strings in it, unused code dropped, no symbol table
 LINK="-extra-linker-flags:$SLIM"
 case "$(uname -s)" in
+Darwin) echo "macOS: use ./install-macos.sh (it builds Ame-FileManager.app)" >&2; exit 1 ;;
 FreeBSD) LINK="-extra-linker-flags:-L/usr/local/lib $SLIM" ;; # ports install libs under /usr/local
 OpenBSD) LINK="-extra-linker-flags:-L/usr/local/lib -L/usr/X11R6/lib $SLIM" ;;
 NetBSD)  LINK="-extra-linker-flags:-L/usr/pkg/lib -L/usr/X11R7/lib -Wl,-R/usr/pkg/lib -Wl,-R/usr/X11R7/lib $SLIM" ;;

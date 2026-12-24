@@ -316,5 +316,5 @@ open_settings :: proc() {
 		toastf(tr("設定ファイルを作成できません"))
 		return
 	}
-	if spawn({"xdg-open", p}) == 0 do toastf(tr("設定ファイルを開けません: %s"), p)
+	if spawn({OPEN_TOOL, p}) == 0 do toastf(tr("設定ファイルを開けません: %s"), p)
 }

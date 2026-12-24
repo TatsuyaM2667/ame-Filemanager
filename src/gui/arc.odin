@@ -179,7 +179,7 @@ arc_open_file :: proc(vi: int) {
 		toastf(tr("「%s」を取り出せません"), name)
 		return
 	}
-	if spawn({"xdg-open", out}) == 0 do toastf(tr("「%s」を開けません"), name)
+	if spawn({OPEN_TOOL, out}) == 0 do toastf(tr("「%s」を開けません"), name)
 }
 
 // 取り出す: the selection (or everything here) goes next to the archive.

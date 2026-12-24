@@ -161,6 +161,7 @@ mount_device :: proc(d: Device) {
 eject_device :: proc(d: Device) {
 	cmd := []string{"udisksctl", "unmount", "-b", d.dev} if have_tool("udisksctl") && d.dev != "" else []string{"umount", d.path}
 	if is_gvfs_uri(d.dev) do cmd = {"gio", "mount", "-u", d.dev}
+	when ODIN_OS == .Darwin do cmd = {"diskutil", "eject", d.path}
 	if strings.has_prefix(app.cwd, d.path) do go_to(app.home) // don't keep the drive busy
 	if pid := spawn(cmd); pid != 0 {
 		append(&jobs, Job{pid = pid, kind = .Mount, label = strings.clone(d.label), dest = strings.clone("eject")})

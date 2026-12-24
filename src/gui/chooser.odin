@@ -10,6 +10,11 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 
+Chooser_Filter :: struct {
+	name:     string,
+	patterns: string, // "*.png *.jpg" (globs only; MIME filters become "*")
+}
+
 Chooser_Mode :: enum u8 {
 	Off, Open, Folder, Save,
 }

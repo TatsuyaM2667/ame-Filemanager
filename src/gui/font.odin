@@ -91,63 +91,7 @@ Glyph :: struct {
 @(private = "file") face_size: map[FT_Face]i32
 @(private = "file") cache: map[u64]Glyph
 
-// Known paths first (no fontconfig startup cost); fc-match is the fallback.
-UI_FONTS :: []string {
-	"/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
-	"/usr/share/fonts/adwaita-sans-fonts/AdwaitaSans-Regular.ttf",
-	"/usr/share/fonts/cantarell/Cantarell-VF.otf",
-	"/usr/share/fonts/noto/NotoSans-Regular.ttf",
-	"/usr/share/fonts/TTF/DejaVuSans.ttf",
-	"/usr/share/fonts/dejavu/DejaVuSans.ttf",
-	"/usr/local/share/fonts/adwaita/AdwaitaSans-Regular.ttf",
-	"/usr/local/share/fonts/noto/NotoSans-Regular.ttf",
-	"/usr/local/share/fonts/dejavu/DejaVuSans.ttf",
-	// Debian / Ubuntu
-	"/usr/share/fonts/opentype/cantarell/Cantarell-VF.otf",
-	"/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-	"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-	// Fedora
-	"/usr/share/fonts/google-noto/NotoSans-Regular.ttf",
-	"/usr/share/fonts/google-noto-vf/NotoSans[wght].ttf",
-	"/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
-	// openSUSE
-	"/usr/share/fonts/truetype/DejaVuSans.ttf",
-}
-CJK_FONTS :: []string {
-	"/usr/share/fonts/noto/NotoSansCJKjp-Regular.otf",
-	"/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-	"/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-	"/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
-	"/usr/local/share/fonts/noto/NotoSansCJK-Regular.ttc",
-	"/usr/local/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-	"/usr/share/fonts/google-noto-sans-cjk-vf-fonts/NotoSansCJK-VF.ttc", // Fedora
-	"/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc",
-	"/usr/share/fonts/truetype/fonts-japanese-gothic.ttf", // Debian / Ubuntu: whatever Japanese font is installed
-	"/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf",
-	"/usr/share/fonts/truetype/vlgothic/VL-Gothic-Regular.ttf",
-}
-CJK_BOLD_FONTS :: []string {
-	"/usr/share/fonts/noto/NotoSansCJKjp-Bold.otf",
-	"/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc",
-	"/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
-}
-ICON_FONTS :: []string {
-	"/usr/share/fonts/nerd-symbols-only/SymbolsNerdFont-Regular.ttf",
-	"/usr/share/fonts/TTF/SymbolsNerdFont-Regular.ttf",
-	"/usr/share/fonts/nerd-fonts/SymbolsNerdFont-Regular.ttf",
-	"/usr/share/fonts/TTF/SymbolsNerdFontMono-Regular.ttf",
-	"/usr/local/share/fonts/nerd-fonts-symbols/SymbolsNerdFont-Regular.ttf",
-	"/usr/share/fonts/truetype/nerd-fonts/SymbolsNerdFont-Regular.ttf",
-	"/usr/share/fonts/truetype/SymbolsNerdFont-Regular.ttf",
-}
-
-// Where people put a downloaded Symbols Nerd Font when their distribution has no package.
-USER_ICON_FONTS :: []string {
-	".local/share/fonts/SymbolsNerdFont-Regular.ttf",
-	".local/share/fonts/NerdFontsSymbolsOnly/SymbolsNerdFont-Regular.ttf",
-	".local/share/fonts/NerdFonts/SymbolsNerdFont-Regular.ttf",
-	".fonts/SymbolsNerdFont-Regular.ttf",
-}
+// The font files to try come from fonts_<os>.odin (each build knows only its own system's).
 
 @(private = "file")
 open_first :: proc(paths: []string) -> FT_Face {
@@ -185,6 +129,7 @@ font_init :: proc() -> bool {
 
 @(private = "file")
 fc_match :: proc(pattern: string) -> FT_Face {
+	when ODIN_OS == .Darwin || ODIN_OS == .Windows do return nil // no fontconfig there
 	_, out, _, err := os.process_exec({command = {"fc-match", "-f", "%{file}", pattern}}, context.temp_allocator)
 	if err != nil || len(out) == 0 do return nil
 	return open_first({string(out)})
@@ -202,7 +147,9 @@ set_size :: proc(face: FT_Face, size: i32) {
 get_glyph_mono :: proc(r: rune, size: i32) -> Glyph {
 	if !mono_tried {
 		mono_tried = true
-		chain[2] = {fc_match("monospace"), chain[0][1], chain[0][2]}
+		m := open_first(MONO_FONTS)
+		if m == nil do m = fc_match("monospace")
+		chain[2] = {m, chain[0][1], chain[0][2]}
 	}
 	if chain[2][0] == nil do return get_glyph(r, size)
 	return get_glyph(r, size, false, true)

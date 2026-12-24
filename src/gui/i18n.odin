@@ -37,8 +37,8 @@ lang_from :: proc(setting: string) -> Ui_Lang {
 	case "en": return .En
 	case "ja": return .Ja
 	}
-	loc := ""
-	for v in ([]string{"LC_ALL", "LC_MESSAGES", "LANG"}) {
+	loc := system_language() // macOS: the first of the user's preferred languages
+	if loc == "" do for v in ([]string{"LC_ALL", "LC_MESSAGES", "LANG"}) {
 		loc = os.get_env(v, context.temp_allocator)
 		if loc != "" do break
 	}

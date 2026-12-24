@@ -739,7 +739,7 @@ open_entry :: proc(vi: int) {
 	if viewer_handles(e) {
 		for v, k in app.view do if v == vi {preview_open(k); return} // built-in viewer
 	}
-	if spawn({"xdg-open", p}) == 0 do toastf(tr("「%s」を開けません"), e.name)
+	if spawn({OPEN_TOOL, p}) == 0 do toastf(tr("「%s」を開けません"), e.name)
 }
 
 open_terminal :: proc() {
@@ -2406,7 +2406,9 @@ dump_frame :: proc(path: string) {
 main :: proc() {
 	if len(os.args) >= 2 && os.args[1] == "--render" do os.exit(render_helper_main(os.args[2:])) // document renderer (viewer.odin)
 	if len(os.args) >= 2 && os.args[1] == "--hold" do os.exit(hold_main(os.args[2:])) // inside a removal's terminal (pkgs.odin)
-	if len(os.args) >= 2 && os.args[1] == "--portal" do os.exit(portal_main()) // the file chooser service (portal.odin)
+	when ODIN_OS != .Darwin {
+		if len(os.args) >= 2 && os.args[1] == "--portal" do os.exit(portal_main()) // the file chooser service (portal.odin)
+	}
 	settings_load() // config.ame: theme, keys, actions
 	frecent_load()
 
@@ -2415,14 +2417,13 @@ main :: proc() {
 		os.exit(1)
 	}
 	if !plat_init("Ame-FileManager", "ame-filemanager", 1000, 640) {
-		fmt.eprintln("Ame-FileManager: cannot open a Wayland window (WAYLAND_DISPLAY not set or compositor lacks xdg-shell)")
+		fmt.eprintln("Ame-FileManager: cannot open a window:", PLAT_NEEDS)
 		os.exit(1)
 	}
 
 	app.home = os.get_env("HOME", context.allocator)
 	if app.home == "" do app.home = "/"
-	td := gf.trash_dir()
-	app.trash_files, _ = filepath.join({td, "files"})
+	app.trash_files = gf.trash_files_dir()
 	app.grid = true
 	load_view_prefs()
 	app.focus, app.anchor = -1, -1

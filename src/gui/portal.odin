@@ -1,3 +1,4 @@
+#+build linux, freebsd, openbsd, netbsd
 package main
 
 // The file chooser for other apps: browsers' "upload" / "save as", any app that asks
@@ -104,11 +105,6 @@ Chooser_Request :: struct {
 	current_name:  string, // save: suggested file name
 	current_folder: string,
 	filters:       [dynamic]Chooser_Filter,
-}
-
-Chooser_Filter :: struct {
-	name:     string,
-	patterns: string, // "*.png *.jpg" (globs only; MIME filters become "*")
 }
 
 @(private = "file")
@@ -258,26 +254,6 @@ read_uris :: proc(msg: rawptr) -> [dynamic]string {
 }
 
 // "file:///a%20b" → "/a b" ("" for other schemes); plain absolute paths pass through.
-uri_path :: proc(uri: string) -> string {
-	if strings.has_prefix(uri, "/") do return uri
-	if !strings.has_prefix(uri, "file://") do return ""
-	p := uri[7:]
-	if i := strings.index_byte(p, '/'); i > 0 do p = p[i:] // file://host/path
-	else if i < 0 do return ""
-	b := strings.builder_make(context.temp_allocator)
-	for i := 0; i < len(p); i += 1 {
-		if p[i] == '%' && i + 2 < len(p) {
-			if v, ok := strconv.parse_uint(p[i + 1:i + 3], 16); ok {
-				strings.write_byte(&b, u8(v))
-				i += 2
-				continue
-			}
-		}
-		strings.write_byte(&b, p[i])
-	}
-	return strings.to_string(b)
-}
-
 // Groups the items by folder: one window per folder, with its items selected
 // (ShowFolders: the folders themselves are opened).
 fm1_windows :: proc(paths: []string, folders: bool) -> [dynamic][dynamic]string {

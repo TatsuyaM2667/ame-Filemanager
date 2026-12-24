@@ -390,7 +390,7 @@ viewer_key :: proc(key: u32, ctrl: bool) {
 	case '+', '=':              zoom_at(1.25, {})
 	case '-':                   zoom_at(0.8, {})
 	case '0':                   pv.zoom, pv.pan = 1, {}
-	case K_RETURN, K_KP_ENTER:  if pv.k < len(app.view) do spawn({"xdg-open", full_path(app.entries[app.view[pv.k]].name)})
+	case K_RETURN, K_KP_ENTER:  if pv.k < len(app.view) do spawn({OPEN_TOOL, full_path(app.entries[app.view[pv.k]].name)})
 	}
 }
 
@@ -542,7 +542,7 @@ draw_preview :: proc(W, H: f32) {
 		if pv.zoom > 1.001 do info = strings.concatenate({info, "  ·  ", itoa(int(pv.zoom * 100 + 0.5)), "%"}, context.temp_allocator)
 		bx := cr.x + cr.w
 		ext := Rect{bx - px(36), cr.y + (cr.h - px(32)) / 2, px(32), px(32)}
-		if icon_button(ext, 0xf08e) && pv.k < len(app.view) do spawn({"xdg-open", full_path(e.name)}) // 外部アプリで開く
+		if icon_button(ext, 0xf08e) && pv.k < len(app.view) do spawn({OPEN_TOOL, full_path(e.name)}) // 外部アプリで開く
 		bx = ext.x - px(6)
 		if pv.mode == .Pdf {
 			nb := Rect{bx - px(32), ext.y, px(32), px(32)}
