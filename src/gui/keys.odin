@@ -292,9 +292,13 @@ Pal_Item :: struct {
 	act:         Act,
 	arg:         int,
 	score:       int,
+	s:           string, // e.g. the folder to go to
 }
 
+Pal_Mode :: enum {Commands, Versions}
+
 pal_sel: int
+pal_mode: Pal_Mode
 
 // Higher is better; 0 = no match. A substring beats letters in order ("cp" → "コピー" no, "copy" yes).
 fuzzy_score :: proc(hay, q: string) -> int {
@@ -313,22 +317,30 @@ fuzzy_score :: proc(hay, q: string) -> int {
 palette_items :: proc() -> [dynamic]Pal_Item {
 	q := strings.to_lower(strings.trim_space(edit_str(&app.dlg_edit)), context.temp_allocator)
 	out := make([dynamic]Pal_Item, context.temp_allocator)
+	if pal_mode == .Versions {
+		for v, i in versions {
+			label := fmt.tprintf("%s　%s", full_date(v.mtime), v.snap)
+			if s := fuzzy_score(label, q); s > 0 do append(&out, Pal_Item{label, format_size(v.size), .Restore_Version, i, s, ""})
+		}
+		return out // newest first, as found
+	}
 	for c, i in COMMANDS {
 		s := max(fuzzy_score(c.label, q), fuzzy_score(c.name, q))
 		if s == 0 do continue
 		keys := ""
 		for b in bindings do if b.cmd == i {keys = chord_name(b.chord); break}
-		append(&out, Pal_Item{c.label, keys, c.act, c.arg, s})
+		append(&out, Pal_Item{c.label, keys, c.act, c.arg, s, ""})
 	}
 	for a, i in cfg.actions {
 		label := strings.concatenate({"アクション: ", a.name}, context.temp_allocator)
-		if s := fuzzy_score(label, q); s > 0 do append(&out, Pal_Item{label, "", .Custom_Action, i, s})
+		if s := fuzzy_score(label, q); s > 0 do append(&out, Pal_Item{label, "", .Custom_Action, i, s, ""})
 	}
 	slice.stable_sort_by(out[:], proc(a, b: Pal_Item) -> bool {return a.score > b.score})
 	return out
 }
 
-open_palette :: proc() {
+open_palette :: proc(mode := Pal_Mode.Commands) {
+	pal_mode = mode
 	app.dialog = .Palette
 	edit_set(&app.dlg_edit, "")
 	app.edit_focus = .Dialog
@@ -338,7 +350,7 @@ open_palette :: proc() {
 palette_run :: proc(it: Pal_Item) {
 	app.dialog = .None
 	app.edit_focus = .None
-	push(it.act, it.arg)
+	push(it.act, it.arg, it.s)
 }
 
 // Up/Down/Enter in the palette; true if handled.

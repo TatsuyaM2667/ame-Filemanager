@@ -88,6 +88,7 @@ Act :: enum {
 	Open_Menu, Open_With_Menu, Open_With, Folder_Sizes, Compare, Connect,
 	Lang_Filter_Menu, Lang_Filter,
 	Palette, Term_Panel, Bulk_Rename, Settings, Type_Mode, Custom_Action, Arc_Extract,
+	Versions, Restore_Version,
 }
 
 Pending :: struct {
@@ -963,6 +964,8 @@ run_pending :: proc() {
 		case .Settings:     open_settings()
 		case .Custom_Action: run_action(p.i)
 		case .Arc_Extract:  arc_extract()
+		case .Versions:     if sel := selection(); len(sel) == 1 do open_versions(full_path(app.entries[sel[0]].name))
+		case .Restore_Version: if p.i >= 0 && p.i < len(versions) do restore_version(versions[p.i], versions_of)
 		case .Type_Mode:
 			cfg.type_jump = !cfg.type_jump
 			toastf("文字を打つと: %s（config.ame の input { type-to } で既定を変えられます）", "名前へ移動" if cfg.type_jump else "検索")
@@ -1128,6 +1131,7 @@ open_menu :: proc(vi: int, main_menu: bool) {
 		if n > 1 do add("エディターで名前を変更…", .Bulk_Rename, "Ctrl+Shift+R")
 		if n == 1 && app.entries[vi].is_dir do add("ブックマークに追加", .Bookmark, "Ctrl+D")
 		add("プロパティ", .Props, "Ctrl+I")
+		if n == 1 && has_snapshots(full_path(app.entries[vi].name)) do add("以前の版…", .Versions)
 		add("タグ…", .Tag_Pick)
 		append(&app.menu_items, Menu_Item{label = "色", colors = true, ok = true})
 		sep()

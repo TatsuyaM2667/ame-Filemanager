@@ -5,6 +5,7 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 import "core:time"
+import "core:path/filepath"
 import "core:log"
 import "core:sync"
 import "core:math"
@@ -613,4 +614,49 @@ test_uri_servers :: proc(t: ^testing.T) {
 	testing.expect(t, !server_ok("smb://nas/$(rm -rf ~)"))
 	testing.expect_value(t, server_mountpoint("smb://nas/unknown"), "") // not connected yet
 	testing.expect(t, !is_mounted(""))
+}
+
+@(test)
+test_snapshot_versions :: proc(t: ^testing.T) {
+	root :: "/tmp/ame-fm-test-snap"
+	_ = os.remove_all(root)
+	defer _ = os.remove_all(root)
+	undo_stack, ops = {}, {}
+	defer undo_stack, ops = {}, {}
+	saved_data := os.get_env("XDG_DATA_HOME", context.temp_allocator)
+	defer os.set_env("XDG_DATA_HOME", saved_data)
+	os.set_env("XDG_DATA_HOME", root + "/data")
+	w :: proc(p, s: string, age: int) {
+		_ = os.make_directory_all(filepath.dir(p))
+		_ = os.write_entire_file_from_string(p, s)
+		tm := time.time_add(time.now(), -time.Duration(age) * time.Hour)
+		_ = os.change_times(p, tm, tm)
+	}
+	// ZFS: two snapshots with the same old content, one with an older one
+	w(root + "/pool/.zfs/snapshot/daily-1/doc/a.txt", "v2", 24)
+	w(root + "/pool/.zfs/snapshot/daily-2/doc/a.txt", "v2", 24)
+	w(root + "/pool/.zfs/snapshot/weekly-1/doc/a.txt", "v1", 200)
+	w(root + "/pool/doc/a.txt", "v3", 0)
+	testing.expect(t, has_snapshots(root + "/pool/doc/a.txt"))
+	testing.expect(t, !has_snapshots("/tmp/ame-fm-test-nothing/x"))
+	vs := find_versions(root + "/pool/doc/a.txt")
+	testing.expect_value(t, len(vs), 2) // v2 once, then v1
+	if len(vs) == 2 {
+		testing.expect(t, vs[0].mtime > vs[1].mtime)
+		restore_version(vs[1], root + "/pool/doc/a.txt")
+		for _ in 0 ..< 300 {
+			if len(ops) == 0 do break
+			reap_ops()
+			time.sleep(10 * time.Millisecond)
+		}
+		b, _ := os.read_entire_file_from_path(root + "/pool/doc/a.txt", context.temp_allocator)
+		testing.expect_value(t, string(b), "v1")
+		testing.expect(t, os.exists(root + "/data/Trash/files/a.txt")) // v3 is recoverable
+	}
+	// snapper on btrfs
+	w(root + "/home/.snapshots/12/snapshot/u/notes.md", "old", 48)
+	w(root + "/home/u/notes.md", "new", 0)
+	vs = find_versions(root + "/home/u/notes.md")
+	testing.expect_value(t, len(vs), 1)
+	if len(vs) == 1 do testing.expect_value(t, vs[0].snap, "12")
 }
