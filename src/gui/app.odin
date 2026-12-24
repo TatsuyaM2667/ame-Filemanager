@@ -2617,8 +2617,7 @@ main :: proc() {
 		child_fds(&wfds) // finished children wake us (Linux pidfd) instead of polling
 		alive, redraw, timed_out := plat_wait(timeout, wfds[:])
 		if !alive {
-			e, iface, id, code := plat_error()
-			fmt.eprintfln("Ame-FileManager: lost the Wayland connection (errno %d, protocol error %d on %s#%d)", e, code, iface, id)
+			fmt.eprintln("Ame-FileManager:", plat_error())
 			break
 		}
 		for d in watch_poll() {
