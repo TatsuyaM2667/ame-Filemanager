@@ -23,14 +23,16 @@ so it idles at **0% CPU and about 20–35 MB of RAM** (most of it is the window'
 - **Search** filters the folder instantly and walks subfolders in the background.
 - **Trash** (freedesktop spec, shared with GNOME): move, restore, empty.
 - **Clipboard shared with other apps** (GNOME / KDE / browsers).
-- **Thumbnails** for photos and videos (ffmpeg, shared GNOME cache, only what is on screen).
+- **Thumbnails** for photos, videos, PDFs (first page) and SVGs (ffmpeg / poppler / librsvg, shared
+  GNOME cache, only what is on screen).
 - **Split view** (F3, Tab switches panes).
 - **Drag & drop you can see**: the dragged items lift into a stack of cards with a count badge that
   springs after the pointer; folders, sidebar places, drives, Trash and tags light up as drop targets;
   a label tells what will happen (move / copy / trash / tag — Ctrl copies, Shift moves); hovering a
   folder or tab for a moment opens it; the list scrolls at the edges; on drop the cards fly into the
   target. Works between panes and with other apps.
-- **Background copy/move** with a progress panel and cancel; **undo** (Ctrl+Z, or the toast's
+- **Background copy/move** with a progress panel, pause and cancel; big copies to the same disk wait
+  their turn instead of fighting over it; **undo** (Ctrl+Z, or the toast's
   元に戻す button) for trash, rename, move, copy and new folder.
 - **Auto-refresh**: changes made by other programs appear immediately (inotify / kqueue).
 - **Auto-convert folders** (Filee's watch): right-click a folder's background → 自動変換を設定…
@@ -78,8 +80,9 @@ so it idles at **0% CPU and about 20–35 MB of RAM** (most of it is the window'
   the query (ripgrep, or grep), in the background.
 - **Folder sizes**: right-click → サイズを計算 (selected folders, or every folder shown).
 - **Compare two files**: select two → 比較 shows a colored unified diff (or where binaries differ).
-- **SFTP**: main menu → サーバーへ接続… mounts `user@host:/path` with sshfs (key login) and keeps
-  it in the sidebar.
+- **SFTP, SMB, FTP**: main menu → サーバーへ接続… mounts `user@host:/path` with sshfs (key login), or
+  `smb://`, `sftp://`, `ftp://` addresses through gvfs (a password is asked in the terminal panel), and
+  keeps them in the sidebar.
 - **Open with**: right-click a folder or file → 開く… → アプリから開く… lists every installed app
   that declares the type (code editors, other file managers…) with its own icon.
 - **Language / framework badge on every folder**: whatever it holds the most code of right now
@@ -107,6 +110,15 @@ so it idles at **0% CPU and about 20–35 MB of RAM** (most of it is the window'
 - **Settings file** (Ctrl+, opens `~/.config/ame-filemanager/config.ame`, ame-shell's syntax): colors,
   light / dark, corner radius, animation speed, key bindings and your own commands in the right-click
   menu. Applied on save; `follow-ame-shell on` takes ame-shell's colors.
+- **English UI**: `general { language en }` in config.ame (`auto` follows `$LANG`).
+- **Jump to frequent folders** (like zoxide): Ctrl+L, type a few letters of a folder's name, Enter; the
+  command palette lists them too.
+- **Previous versions** from ZFS (`.zfs/snapshot`) and btrfs / snapper (`.snapshots`) snapshots:
+  right-click → 以前の版… (the current version goes to the trash, so restoring can be undone).
+- **Duplicate files** on the storage page: files of 1 MB or more under home with identical contents,
+  by wasted space; a click shows the file in its folder.
+- **Permissions** in properties: click the rwx cells for owner / group / others.
+- **Two-finger swipe** left / right on a touchpad goes back / forward.
 - **Sharp at 125% / 150%** (Wayland fractional scaling).
 - **Smooth animations** (scrolling, folder-entry cascade, menus, dialogs, toasts) that only draw
   while something moves, send only what changed, and nothing while the window is hidden.
