@@ -14,7 +14,6 @@ import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 import "core:sync"
-import "core:sys/posix"
 import "core:thread"
 import gf "../core"
 
@@ -112,8 +111,8 @@ SYSTEM_CACHES :: []System {
 
 @(private = "file")
 is_real_dir :: proc(path: string) -> bool {
-	st: posix.stat_t
-	return posix.lstat(strings.clone_to_cstring(path, context.temp_allocator), &st) == .OK && posix.S_ISDIR(st.st_mode)
+	k, _, ok := path_kind(path)
+	return ok && k == .Dir
 }
 
 // What could be cleaned on this machine (sizes are measured afterwards).

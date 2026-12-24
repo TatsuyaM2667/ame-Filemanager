@@ -13,7 +13,6 @@ import "core:slice"
 import "core:strconv"
 import "core:strings"
 import "core:sync"
-import "core:sys/posix"
 import "core:time"
 import "core:unicode/utf8"
 import gf "../core"
@@ -485,6 +484,12 @@ Nav :: enum {
 }
 
 go_to :: proc(path: string, mode := Nav.Push, select_name := "") -> bool {
+	when ODIN_OS == .Windows {
+		if path == app.trash_files { // the Recycle Bin is Explorer's own view
+			spawn({OPEN_TOOL, path})
+			return false
+		}
+	}
 	p := path
 	if is_arc_path(p) {
 		c, _ := filepath.clean(p[len(ARC_PREFIX):], context.temp_allocator)
@@ -1662,16 +1667,17 @@ draw_pathbar :: proc(bar: Rect) {
 			cwd = cwd[len(ARC_PREFIX):]
 		}
 		rest := cwd
-		base := "/"
-		if cwd == app.home || strings.has_prefix(cwd, strings.concatenate({app.home, "/"}, context.temp_allocator)) {
+		base := root_of(cwd)
+		if cwd == app.home || strings.has_prefix(cwd, strings.concatenate({app.home, filepath.SEPARATOR_STRING}, context.temp_allocator)) {
 			append(&segs, Seg{"ホーム", app.home, I_HOME})
 			rest = cwd[len(app.home):]
 			base = app.home
 		} else {
-			append(&segs, Seg{"", "/", I_DRIVE})
+			append(&segs, Seg{base if ODIN_OS == .Windows else "", base, I_DRIVE}) // C:\ by its name
+			rest = cwd[len(base):]
 		}
 		acc := base
-		for part in strings.split(strings.trim(rest, "/"), "/", context.temp_allocator) {
+		for part in strings.split(strings.trim(rest, filepath.SEPARATOR_STRING), filepath.SEPARATOR_STRING, context.temp_allocator) {
 			if part == "" do continue
 			acc, _ = filepath.join({acc, part}, context.temp_allocator)
 			icon: rune = 0xf1c6 if acc == archive else 0 // file-archive
@@ -2388,7 +2394,7 @@ build_places :: proc() {
 		if d.key == "XDG_DOCUMENTS_DIR" && !os.is_dir(p) do _ = os.make_directory_all(p) // always offer Documents (standard XDG folder)
 		add(d.label, d.icon, p)
 	}
-	os.make_directory_all(app.trash_files)
+	when ODIN_OS != .Windows do os.make_directory_all(app.trash_files)
 	append(&app.places, Place{"ゴミ箱", I_TRASH, app.trash_files})
 	append(&app.places, Place{"コンピューター", I_DRIVE, "/"})
 }
@@ -2406,7 +2412,7 @@ dump_frame :: proc(path: string) {
 main :: proc() {
 	if len(os.args) >= 2 && os.args[1] == "--render" do os.exit(render_helper_main(os.args[2:])) // document renderer (viewer.odin)
 	if len(os.args) >= 2 && os.args[1] == "--hold" do os.exit(hold_main(os.args[2:])) // inside a removal's terminal (pkgs.odin)
-	when ODIN_OS != .Darwin {
+	when ODIN_OS != .Darwin && ODIN_OS != .Windows {
 		if len(os.args) >= 2 && os.args[1] == "--portal" do os.exit(portal_main()) // the file chooser service (portal.odin)
 	}
 	settings_load() // config.ame: theme, keys, actions
@@ -2421,7 +2427,7 @@ main :: proc() {
 		os.exit(1)
 	}
 
-	app.home = os.get_env("HOME", context.allocator)
+	app.home, _ = os.user_home_dir(context.allocator) // $HOME; %USERPROFILE% on Windows
 	if app.home == "" do app.home = "/"
 	app.trash_files = gf.trash_files_dir()
 	app.grid = true
@@ -2612,10 +2618,10 @@ main :: proc() {
 		watch_set(dirs[:])
 		if len(jobs) > 0 do update_progress()
 		term_follow() // the terminal panel cds along with the view
-		wfds := make([dynamic]posix.FD, context.temp_allocator)
+		wfds := make([dynamic]Wfd, context.temp_allocator)
 		append(&wfds, ..watch_fds())
 		term_fds(&wfds)
-		child_fds(&wfds) // finished children wake us (Linux pidfd) instead of polling
+		child_fds(&wfds) // finished children wake us (Linux pidfd, Windows handle) instead of polling
 		alive, redraw, timed_out := plat_wait(timeout, wfds[:])
 		if !alive {
 			fmt.eprintln("Ame-FileManager:", plat_error())

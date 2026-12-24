@@ -13,7 +13,6 @@ import "core:c"
 import "core:image"
 import "core:image/png"
 import "core:strconv"
-import "core:sys/posix"
 import "core:dynlib"
 import "core:fmt"
 import "core:os"
@@ -188,10 +187,7 @@ _svg_render :: proc(path: string, max_side: int) -> (img: []u32, w, h: int) {
 // `ame-filemanager --render pdf PATH PAGE WIDTH` / `--render svg PATH MAX` → "AMEIMG <w> <h>\n" + w*h ARGB words
 render_helper_main :: proc(args: []string) -> int {
 	// a hostile document gets 1.5 GB and 20 s of CPU, then the kernel stops it
-	lim := posix.rlimit{rlim_cur = 1536 << 20, rlim_max = 1536 << 20}
-	posix.setrlimit(.AS, &lim)
-	cpu := posix.rlimit{rlim_cur = 20, rlim_max = 20}
-	posix.setrlimit(.CPU, &cpu)
+	limit_self(1536 << 20, 20)
 	num :: proc(s: string) -> int {v, _ := strconv.parse_int(s); return v}
 	img: []u32
 	w, h: int
@@ -233,17 +229,15 @@ run_helper :: proc(args: ..string) -> (data: []u8, ok: bool) {
 	os.close(w)
 	defer os.close(r)
 	if serr != nil do return
-	fd := posix.FD(os.fd(r))
 	buf := make([dynamic]u8, context.temp_allocator)
 	chunk: [65536]u8
 	deadline := ticks_ms() + 10_000
 	failed := false
 	for {
 		left := deadline - ticks_ms()
-		pfd := posix.pollfd{fd = fd, events = {.IN}}
-		if left <= 0 || posix.poll(&pfd, 1, c.int(left)) <= 0 {failed = true; break} // hung
-		n := posix.read(fd, &chunk[0], len(chunk))
-		if n <= 0 do break
+		n := pipe_read(r, chunk[:], int(left)) if left > 0 else 0
+		if n == 0 {failed = true; break} // hung
+		if n < 0 do break
 		append(&buf, ..chunk[:n])
 		if len(buf) > 512 << 20 {failed = true; break}
 	}
@@ -333,13 +327,13 @@ svg_render_file :: proc(path: string, max_side: int) -> (img: []u32, w, h: int) 
 
 @(private = "file")
 unzip_member :: proc(path, member: string) -> string {
-	_, out, _, err := os.process_exec({command = {"bsdtar", "-xOf", path, "--", member}}, context.temp_allocator) // "--": a member named "-T…" stays a name
+	_, out, _, err := os.process_exec({command = {TAR, "-xOf", path, "--", member}}, context.temp_allocator) // "--": a member named "-T…" stays a name
 	return string(out) if err == nil else ""
 }
 
 @(private = "file")
 zip_members :: proc(path: string) -> []string {
-	_, out, _, err := os.process_exec({command = {"bsdtar", "-tf", path}}, context.temp_allocator)
+	_, out, _, err := os.process_exec({command = {TAR, "-tf", path}}, context.temp_allocator)
 	if err != nil do return nil
 	return strings.split_lines(strings.trim_space(string(out)), context.temp_allocator)
 }
@@ -393,7 +387,7 @@ xml_text :: proc(xml: string, b: ^strings.Builder) {
 
 // Returns the readable text of an office document / EPUB ("" if not one).
 document_text :: proc(path: string) -> string {
-	if !have_tool("bsdtar") do return ""
+	if !have_tool(TAR) do return ""
 	b := strings.builder_make(context.temp_allocator)
 	switch strings.to_lower(filepath.ext(path), context.temp_allocator) {
 	case ".docx": xml_text(unzip_member(path, "word/document.xml"), &b)
@@ -438,8 +432,8 @@ document_text :: proc(path: string) -> string {
 // Archives, folders, binaries
 
 archive_listing :: proc(path: string) -> string {
-	if !have_tool("bsdtar") do return ""
-	_, out, _, err := os.process_exec({command = {"bsdtar", "-tvf", path}}, context.temp_allocator)
+	if !have_tool(TAR) do return ""
+	_, out, _, err := os.process_exec({command = {TAR, "-tvf", path}}, context.temp_allocator)
 	return string(out) if err == nil else ""
 }
 

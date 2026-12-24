@@ -109,7 +109,7 @@ font_init :: proc() -> bool {
 	if chain[0][0] == nil do chain[0][0] = fc_match("sans-serif")
 	if chain[0][1] == nil do chain[0][1] = fc_match("sans-serif:lang=ja")
 	if chain[0][2] == nil {
-		home := os.get_env("HOME", context.temp_allocator)
+		home, _ := os.user_home_dir(context.temp_allocator)
 		for rel in USER_ICON_FONTS {
 			p := strings.concatenate({home, "/", rel}, context.temp_allocator)
 			if chain[0][2] = open_first({p}); chain[0][2] != nil do break

@@ -21,11 +21,11 @@ import "core:sync"
 import "core:thread"
 
 Pkg_Manager :: enum u8 {
-	Apk, Pacman, Dpkg, Rpm, Xbps, Pkg, Flatpak, Pkg_Add, Pkgsrc, Brew,
+	Apk, Pacman, Dpkg, Rpm, Xbps, Pkg, Flatpak, Pkg_Add, Pkgsrc, Brew, Windows,
 }
 
 PKG_MANAGER_NAMES := [Pkg_Manager]string {
-	.Apk = "apk", .Pacman = "pacman", .Dpkg = "apt", .Rpm = "rpm", .Xbps = "xbps", .Pkg = "pkg", .Flatpak = "Flatpak", .Pkg_Add = "pkg_add", .Pkgsrc = "pkgsrc", .Brew = "Homebrew",
+	.Apk = "apk", .Pacman = "pacman", .Dpkg = "apt", .Rpm = "rpm", .Xbps = "xbps", .Pkg = "pkg", .Flatpak = "Flatpak", .Pkg_Add = "pkg_add", .Pkgsrc = "pkgsrc", .Brew = "Homebrew", .Windows = "Windows",
 }
 
 Package :: struct {
@@ -36,6 +36,7 @@ Package :: struct {
 	system:              bool, // Flatpak: system-wide installation
 	protected:           bool, // the system needs it (kernel, libc, init, package manager…): no remove button
 	icon:                string, // its launcher's icon file (SVG / PNG), "" if it has none
+	remove_cmd:          string, // Windows: the program's own uninstaller command line
 }
 
 // Packages whose removal can leave the machine unbootable or without a way to install
@@ -160,6 +161,11 @@ packages_rescan :: proc() {
 // The command that removes the package completely, with the privilege tool in front.
 uninstall_argv :: proc(p: Package) -> (argv: [dynamic]string, ok: bool) {
 	argv = make([dynamic]string, context.temp_allocator)
+	if p.manager == .Windows { // its own uninstaller, which asks for elevation itself
+		if p.remove_cmd == "" do return argv, false
+		append(&argv, "cmd.exe", "/c", p.remove_cmd)
+		return argv, true
+	}
 	if !pkg_name_ok(p.name) || p.protected do return argv, false
 	if p.manager == .Flatpak { // flatpak asks polkit itself for system installs
 		append(&argv, "flatpak", "uninstall", "--system" if p.system else "--user", "--delete-data", p.name)
@@ -191,7 +197,7 @@ uninstall_argv :: proc(p: Package) -> (argv: [dynamic]string, ok: bool) {
 	case .Pkgsrc:
 		if have_tool("pkgin") do append(&argv, "pkgin", "-y", "remove", p.name)
 		else do append(&argv, "pkg_delete", p.name)
-	case .Flatpak, .Brew:
+	case .Flatpak, .Brew, .Windows:
 	}
 	return argv, true
 }
@@ -208,8 +214,10 @@ begin_uninstall :: proc(p: Package) {
 	delete(pending_cmd)
 	pending_cmd = strings.join(argv[:], " ")
 	delete(pending.name)
+	delete(pending.remove_cmd)
 	pending = p
 	pending.name = strings.clone(p.name)
+	pending.remove_cmd = strings.clone(p.remove_cmd)
 	pending.version, pending.desc = "", "" // the list may be rescanned meanwhile
 	app.dialog = .Uninstall
 }
@@ -223,7 +231,13 @@ uninstall_ok :: proc() {
 	app.dialog = .None
 	argv, ok := uninstall_argv(pending)
 	if !ok do return
-	if run_in_terminal(argv[:], pending.name, .Uninstall) {
+	started: bool
+	when ODIN_OS == .Windows { // uninstallers have their own window
+		pid := spawn(argv[:])
+		started = pid != 0
+		if started do append(&jobs, Job{pid = pid, kind = .Uninstall, label = strings.clone(pending.name)})
+	} else do started = run_in_terminal(argv[:], pending.name, .Uninstall)
+	if started {
 		delete(pk.removing)
 		pk.removing = strings.clone(pending.name)
 	}

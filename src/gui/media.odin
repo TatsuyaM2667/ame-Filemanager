@@ -13,7 +13,6 @@ import "core:slice"
 import "core:strconv"
 import "core:strings"
 import "core:sync"
-import "core:sys/posix"
 import "core:thread"
 
 I_LYRICS :: 0xf10e // quote
@@ -33,7 +32,7 @@ Panel :: enum {
 
 // A video decoded by ffmpeg into raw frames on a worker thread (music videos, viewer).
 Video :: struct {
-	pid:    posix.pid_t,
+	pid:    Pid,
 	out:    ^os.File, // read end of ffmpeg's stdout
 	th:     ^thread.Thread,
 	lock:   sync.Mutex,
@@ -175,11 +174,9 @@ vid_open :: proc(path: string, at: f64, w, h: int) -> ^Video {
 		os.close(r)
 		return nil
 	}
-	when ODIN_OS == .Linux {
-		if p.handle != 0 && p.handle != ~uintptr(0) do posix.close(posix.FD(p.handle))
-	}
+	close_waitable(exit_waitable(p)) // waited for by pid
 	v := new(Video)
-	v.pid, v.out, v.w, v.h = posix.pid_t(p.pid), r, w, h
+	v.pid, v.out, v.w, v.h = Pid(p.pid), r, w, h
 	v.frame = make([]u32, w * h)
 	v.th = thread.create_and_start_with_poly_data(v, video_worker)
 	return v
@@ -201,9 +198,7 @@ vid_close :: proc(v: ^Video) {
 	// SIGKILL, not SIGTERM: once the reader stops, ffmpeg sits blocked writing into a full
 	// pipe and never gets to act on SIGTERM, so waiting for it froze the whole app. KILL ends
 	// it at once, paused (SIGSTOP) or not.
-	posix.kill(v.pid, .SIGKILL)
-	status: i32
-	posix.waitpid(v.pid, &status, {}) // returns right away now; the pipe closes, so the reader thread ends
+	proc_kill(v.pid) // the pipe closes, so the reader thread ends
 	thread.join(v.th)
 	thread.destroy(v.th)
 	os.close(v.out)
@@ -213,7 +208,7 @@ vid_close :: proc(v: ^Video) {
 
 vid_pause :: proc(v: ^Video, paused: bool) {
 	if v == nil do return
-	posix.kill(v.pid, .SIGSTOP if paused else .SIGCONT)
+	proc_pause(v.pid, paused)
 	v.paused = paused
 }
 

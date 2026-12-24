@@ -16,7 +16,6 @@ import "core:dynlib"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
-import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
 

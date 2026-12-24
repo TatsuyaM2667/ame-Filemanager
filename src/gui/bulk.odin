@@ -8,7 +8,6 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import "core:sys/posix"
 
 @(private = "file")
 bulk: struct {
@@ -35,16 +34,14 @@ bulk_rename :: proc() {
 			return
 		}
 	}
-	rt := os.get_env("XDG_RUNTIME_DIR", context.temp_allocator)
-	file := fmt.tprintf("%s/ame-rename-%d.txt", rt if rt != "" else "/tmp", posix.getpid())
+	file, _ := filepath.join({private_dir(), fmt.tprintf("ame-rename-%d.txt", self_pid())}, context.temp_allocator)
 	if os.write_entire_file_from_string(file, strings.concatenate({strings.join(names[:], "\n", context.temp_allocator), "\n"}, context.temp_allocator)) != nil {
 		toastf(tr("一時ファイルを作れません"))
 		return
 	}
 	editor := os.get_env("VISUAL", context.temp_allocator)
 	if editor == "" do editor = os.get_env("EDITOR", context.temp_allocator)
-	if editor == "" do editor = "vi"
-	if !term_run_job({"sh", "-c", strings.concatenate({editor, " ", shell_quote(file)}, context.temp_allocator)}, app.cwd) {
+	if !term_run_job(editor_argv(editor, file), app.cwd) {
 		os.remove(file)
 		toastf(tr("エディターを起動できません: %s"), editor)
 		return

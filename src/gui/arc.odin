@@ -11,7 +11,6 @@ import "core:os"
 import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
-import "core:sys/posix"
 
 ARC_PREFIX :: "arc:"
 
@@ -92,7 +91,7 @@ arc_list :: proc(archive: string) -> bool {
 	mt := fi.modification_time._nsec
 	if archive == arc_cached && mt == arc_cached_mtime do return true
 	// shortcut: lists synchronously (a big .tar.xz takes a moment); move to a worker if it shows
-	_, out, _, perr := os.process_exec({command = {"bsdtar", "-tvf", archive}}, context.temp_allocator)
+	_, out, _, perr := os.process_exec({command = {TAR, "-tvf", archive}}, context.temp_allocator)
 	if perr != nil do return false
 	virtual.arena_free_all(&arc_arena)
 	a := virtual.arena_allocator(&arc_arena)
@@ -165,13 +164,13 @@ arc_open_file :: proc(vi: int) {
 	archive, inner, ok := arc_split(app.cwd)
 	if !ok do return
 	name := app.entries[vi].name
-	dir := fmt.tprintf("%s/ame-filemanager-%d", os.get_env("XDG_RUNTIME_DIR", context.temp_allocator) if os.get_env("XDG_RUNTIME_DIR", context.temp_allocator) != "" else "/tmp", posix.getpid())
+	dir, _ := filepath.join({private_dir(), fmt.tprintf("ame-filemanager-%d", self_pid())}, context.temp_allocator)
 	_ = os.make_directory_all(dir)
 	pats, strip := arc_members(inner, {name})
 	out, _ := filepath.join({dir, name}, context.temp_allocator)
 	os.remove(out)
 	cmd := make([dynamic]string, context.temp_allocator)
-	append(&cmd, "bsdtar", "-xf", archive, "-C", dir, fmt.tprintf("--strip-components=%d", strip))
+	append(&cmd, TAR, "-xf", archive, "-C", dir, fmt.tprintf("--strip-components=%d", strip))
 	append(&cmd, ..pats[:])
 	// shortcut: waits for this one file; a huge member of a .tar.xz blocks briefly
 	state, _, _, err := os.process_exec({command = cmd[:]}, context.temp_allocator)
@@ -192,14 +191,14 @@ arc_extract :: proc() {
 	if len(names) == 0 do return
 	dest := filepath.dir(archive)
 	// into a hidden folder on the same disk first, then moved (renames) into place
-	tmp, _ := filepath.join({dest, fmt.tprintf(".ame-extract-%d-%d", posix.getpid(), ticks_ms())}, context.temp_allocator)
+	tmp, _ := filepath.join({dest, fmt.tprintf(".ame-extract-%d-%d", self_pid(), ticks_ms())}, context.temp_allocator)
 	if os.make_directory(tmp) != nil {
 		toastf(tr("「%s」に書き込めません"), filepath.base(dest))
 		return
 	}
 	pats, strip := arc_members(inner, names[:])
 	cmd := make([dynamic]string, context.temp_allocator)
-	append(&cmd, "bsdtar", "-xf", archive, "-C", tmp, fmt.tprintf("--strip-components=%d", strip))
+	append(&cmd, TAR, "-xf", archive, "-C", tmp, fmt.tprintf("--strip-components=%d", strip))
 	append(&cmd, ..pats[:])
 	pid := spawn(cmd[:])
 	if pid == 0 {

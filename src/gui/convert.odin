@@ -9,7 +9,6 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:sync"
-import "core:sys/posix"
 
 Cat :: enum {
 	None, Image, Video, Audio, Doc, Office, Archive,
@@ -32,7 +31,7 @@ TARGETS := [Cat][]Target {
 	.Doc     = {{"PDF", "pdf", "soffice", "", ""}, {"DOCX", "docx", "pandoc", "", ""}, {"HTML", "html", "pandoc", "", ""}, {"MD", "md", "pandoc", "", ""},
 	            {"EPUB", "epub", "pandoc", "", ""}, {"ODT", "odt", "pandoc", "", ""}, {"TXT", "txt", "pandoc", "", ""}},
 	.Office  = {{"PDF", "pdf", "soffice", "", ""}},
-	.Archive = {{"ZIP", "zip", "bsdtar", "", ""}, {"TAR.GZ", "tar.gz", "bsdtar", "", ""}, {"TAR.XZ", "tar.xz", "bsdtar", "", ""}, {"7Z", "7z", "bsdtar", "", ""}},
+	.Archive = {{"ZIP", "zip", TAR, "", ""}, {"TAR.GZ", "tar.gz", TAR, "", ""}, {"TAR.XZ", "tar.xz", TAR, "", ""}, {"7Z", "7z", TAR, "", ""}},
 }
 
 // Back face of the donut (Tab / wheel flips it): edits that keep the format.
@@ -78,8 +77,10 @@ have_tool :: proc(name: string) -> bool {
 	if v, ok := tool_cache[name]; ok do return v
 	found := false
 	path := os.get_env("PATH", context.temp_allocator)
-	for dir in strings.split_iterator(&path, ":") {
-		p, _ := filepath.join({dir, name}, context.temp_allocator)
+	SEP :: ";" when ODIN_OS == .Windows else ":"
+	exe := strings.concatenate({name, ".exe"}, context.temp_allocator) if ODIN_OS == .Windows && !strings.has_suffix(name, ".exe") else name
+	for dir in strings.split_iterator(&path, SEP) {
+		p, _ := filepath.join({dir, exe}, context.temp_allocator)
 		if os.exists(p) {found = true; break}
 	}
 	tool_cache[strings.clone(name)] = found
@@ -131,8 +132,8 @@ convert_cmd :: proc(t: Target, src, dst: string, prog_path := "-") -> []string {
 		return slice_of({"soffice", "--headless", "--convert-to", t.ext, "--outdir", filepath.dir(dst), src})
 	case "magick":
 		return slice_of({"magick", src, dst})
-	case "bsdtar":
-		return slice_of({"bsdtar", "-a", "-cf", dst, strings.concatenate({"@", src}, context.temp_allocator)})
+	case TAR:
+		return slice_of({TAR, "-a", "-cf", dst, strings.concatenate({"@", src}, context.temp_allocator)})
 	}
 	return nil
 }
@@ -190,23 +191,10 @@ convert_files :: proc(t: Target, names: []string) {
 
 @(private = "file") tmp_seq: int
 
-@(private = "file") private_tmp: string
-
-// Scratch files (ffmpeg progress / log). In XDG_RUNTIME_DIR (private to the user); without
-// it, in our own mkdtemp directory (0700) — never under a guessable name in shared /tmp,
-// where another user could plant a symlink and have the log written over one of our files.
+// Scratch files (ffmpeg progress / log), in a folder only we can write (private_dir).
 tmp_path :: proc(ext: string) -> string {
-	dir := os.get_env("XDG_RUNTIME_DIR", context.temp_allocator)
-	if dir == "" {
-		if private_tmp == "" {
-			tmpl := [?]u8{'/', 't', 'm', 'p', '/', 'a', 'm', 'e', '-', 'f', 'm', '-', 'X', 'X', 'X', 'X', 'X', 'X', 0}
-			if d := posix.mkdtemp(&tmpl[0]); d != nil do private_tmp = strings.clone(string(d))
-		}
-		dir = private_tmp
-		if dir == "" do dir = app_config_dir() // still private, if all else fails
-	}
 	tmp_seq += 1
-	p, _ := filepath.join({dir, strings.concatenate({"ame-filemanager-", itoa_tmp(int(posix.getpid())), "-", itoa_tmp(tmp_seq), ".", ext}, context.temp_allocator)}, context.temp_allocator)
+	p, _ := filepath.join({private_dir(), strings.concatenate({"ame-filemanager-", itoa_tmp(self_pid()), "-", itoa_tmp(tmp_seq), ".", ext}, context.temp_allocator)}, context.temp_allocator)
 	return p
 }
 

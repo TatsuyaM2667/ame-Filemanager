@@ -121,7 +121,7 @@ scan_tools :: proc(out: ^[dynamic]Package, a: mem.Allocator) {
 	// rpm: no "installed on purpose" flag that is cheap to get, so everything counts
 	for f in tool_lines({"rpm", "-qa", "--qf", "%{NAME}\t%{VERSION}-%{RELEASE}\t%{SIZE}\t%{SUMMARY}\n"}) do if len(f) == 4 {
 		n, _ := strconv.parse_i64(f[2])
-		append(out, Package{strings.clone(f[0], a), strings.clone(f[1], a), strings.clone(f[3], a), n, .Rpm, true, false, false, ""})
+		append(out, Package{strings.clone(f[0], a), strings.clone(f[1], a), strings.clone(f[3], a), n, .Rpm, true, false, false, "", ""})
 	}
 	// xbps: manually installed ones are listed by -m (sizes aren't in its plain output)
 	if have_tool("xbps-query") {
@@ -138,11 +138,11 @@ scan_tools :: proc(out: ^[dynamic]Package, a: mem.Allocator) {
 			n, v := nv, ""
 			if i := strings.last_index_byte(nv, '-'); i > 0 do n, v = nv[:i], nv[i + 1:]
 			desc := strings.join(fields[2:], " ", context.temp_allocator)
-			append(out, Package{strings.clone(n, a), strings.clone(v, a), strings.clone(desc, a), -1, .Xbps, n in manual, false, false, ""})
+			append(out, Package{strings.clone(n, a), strings.clone(v, a), strings.clone(desc, a), -1, .Xbps, n in manual, false, false, "", ""})
 		}
 	}
 	// Flatpak apps (sizes come human-readable: "1.2 GB")
 	for f in tool_lines({"flatpak", "list", "--app", "--columns=application,version,size,installation,name"}) do if len(f) >= 5 {
-		append(out, Package{strings.clone(f[0], a), strings.clone(f[1], a), strings.clone(f[4], a), parse_human_size(f[2]), .Flatpak, true, f[3] == "system", false, ""})
+		append(out, Package{strings.clone(f[0], a), strings.clone(f[1], a), strings.clone(f[4], a), parse_human_size(f[2]), .Flatpak, true, f[3] == "system", false, "", ""})
 	}
 }

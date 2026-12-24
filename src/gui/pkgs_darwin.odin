@@ -14,7 +14,7 @@ scan_system :: proc(out: ^[dynamic]Package, a: mem.Allocator) {
 			if len(fields) < 1 do continue
 			v := fields[len(fields) - 1] if len(fields) > 1 else ""
 			explicit := kind == "--cask" || fields[0] in leaves
-			append(out, Package{strings.clone(fields[0], a), strings.clone(v, a), "", -1, .Brew, explicit, false, false, ""})
+			append(out, Package{strings.clone(fields[0], a), strings.clone(v, a), "", -1, .Brew, explicit, false, false, "", ""})
 		}
 	}
 }

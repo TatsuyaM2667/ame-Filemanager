@@ -10,7 +10,6 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:sync"
-import "core:sys/posix"
 
 STORAGE :: "storage:"
 I_STORAGE :: 0xf200 // pie chart
@@ -57,17 +56,15 @@ refresh_disks :: proc() {
 	mounts := make([dynamic]string, context.temp_allocator)
 	append(&mounts, "/", app.home)
 	for m in mount_table() {
-		if strings.has_prefix(m.dev, "/dev/") && !strings.has_prefix(m.dir, "/boot") && !strings.has_prefix(m.dir, "/System/Volumes/") do append(&mounts, m.dir)
+		if is_disk(m) do append(&mounts, m.dir)
 	}
 	seen := make(map[u64]bool, 8, context.temp_allocator)
 	for mp in mounts {
-		s: posix.stat_t
-		v: posix.statvfs_t
-		c := strings.clone_to_cstring(mp, context.temp_allocator)
-		if posix.stat(c, &s) != .OK || posix.statvfs(c, &v) != .OK do continue
-		if u64(s.st_dev) in seen || v.f_blocks == 0 do continue
-		seen[u64(s.st_dev)] = true
-		append(&st.disks, Disk{strings.clone(mp), u64(v.f_bavail) * u64(v.f_frsize), u64(v.f_blocks) * u64(v.f_frsize)})
+		dev, dok := device_of(mp)
+		free, total, sok := disk_space(mp)
+		if !dok || !sok || dev in seen do continue
+		seen[dev] = true
+		append(&st.disks, Disk{strings.clone(mp), free, total})
 		if len(st.disks) >= 8 do break
 	}
 }

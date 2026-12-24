@@ -17,7 +17,6 @@ import "core:path/filepath"
 import "core:fmt"
 import "core:strconv"
 import "core:strings"
-import "core:sys/posix"
 import "core:unicode/utf8"
 
 MAX_PREVIEW :: 1600 // longest side kept in memory
@@ -57,7 +56,7 @@ Preview :: struct {
 	vw, vh:        int,
 	has_audio:     bool,
 	dur:           f64,
-	audio:         posix.pid_t,
+	audio:         Pid,
 	start_ms:      i64,
 	paused, ended: bool,
 	paused_at:     f64,
@@ -258,10 +257,7 @@ v_stop :: proc() {
 	vid_close(pv.video)
 	pv.video = nil
 	if pv.audio != 0 {
-		posix.kill(pv.audio, .SIGCONT)
-		posix.kill(pv.audio, .SIGTERM)
-		status: i32
-		posix.waitpid(pv.audio, &status, {})
+		proc_end(pv.audio)
 		pv.audio = 0
 	}
 }
@@ -280,13 +276,13 @@ v_toggle :: proc() {
 	}
 	if pv.paused {
 		vid_pause(pv.video, false)
-		if pv.audio != 0 do posix.kill(pv.audio, .SIGCONT)
+		proc_pause(pv.audio, false)
 		pv.start_ms = ticks_ms() - i64(pv.paused_at * 1000)
 		pv.paused = false
 	} else {
 		pv.paused_at = v_pos()
 		vid_pause(pv.video, true)
-		if pv.audio != 0 do posix.kill(pv.audio, .SIGSTOP)
+		proc_pause(pv.audio, true)
 		pv.paused = true
 	}
 }

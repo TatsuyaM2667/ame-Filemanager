@@ -110,7 +110,7 @@ refresh_devices :: proc() {
 	for m in mount_table() {
 		if is_media_dir(m.dir) {
 			mounted[m.dev] = m.dir
-			append(&devices, Device{strings.clone(filepath.base(m.dir)), strings.clone(m.dir), strings.clone(m.dev)})
+			append(&devices, Device{strings.clone(mount_label(m)), strings.clone(m.dir), strings.clone(m.dev)})
 		}
 	}
 	gvfs_devices()
@@ -162,6 +162,7 @@ eject_device :: proc(d: Device) {
 	cmd := []string{"udisksctl", "unmount", "-b", d.dev} if have_tool("udisksctl") && d.dev != "" else []string{"umount", d.path}
 	if is_gvfs_uri(d.dev) do cmd = {"gio", "mount", "-u", d.dev}
 	when ODIN_OS == .Darwin do cmd = {"diskutil", "eject", d.path}
+	when ODIN_OS == .Windows do cmd = {"powershell.exe", "-NoProfile", "-Command", strings.concatenate({"(New-Object -ComObject Shell.Application).Namespace(17).ParseName('", strings.trim_right(d.path, "\\"), "').InvokeVerb('Eject')"}, context.temp_allocator)}
 	if strings.has_prefix(app.cwd, d.path) do go_to(app.home) // don't keep the drive busy
 	if pid := spawn(cmd); pid != 0 {
 		append(&jobs, Job{pid = pid, kind = .Mount, label = strings.clone(d.label), dest = strings.clone("eject")})

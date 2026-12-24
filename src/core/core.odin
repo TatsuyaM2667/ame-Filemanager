@@ -1,12 +1,10 @@
 package gfcore
 
 import "base:runtime"
-import "core:fmt"
 import "core:io"
 import "core:mem"
 import "core:os"
 import "core:path/filepath"
-import "core:strings"
 import "core:sync"
 import "core:time"
 

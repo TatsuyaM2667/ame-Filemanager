@@ -13,7 +13,6 @@ import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 import "core:sync"
-import "core:sys/posix"
 import "core:thread"
 
 SB_DEPTH :: 6 // levels kept as nodes; deeper folders only add to their parent's size
@@ -50,26 +49,19 @@ Scan :: struct {
 // ---------------------------------------------------------------------------
 // Scanning
 
-@(private = "file")
-cstr :: proc(s: string) -> cstring {return strings.clone_to_cstring(s, context.temp_allocator)}
-
 // Size of everything under path, without keeping nodes (below SB_DEPTH).
 @(private = "file")
 sum_dir :: proc(path: string, s: ^Scan) -> i64 {
-	d := posix.opendir(cstr(path))
-	if d == nil do return 0
-	defer posix.closedir(d)
+	it, ok := dir_open(path)
+	if !ok do return 0
+	defer dir_close(&it)
 	n: i64
 	for !sync.atomic_load(&s.cancel) {
-		ent := posix.readdir(d)
-		if ent == nil do break
-		name := string(cstring(&ent.d_name[0]))
-		if name == "." || name == ".." do continue
-		full := strings.concatenate({path, "/", name}, context.temp_allocator)
-		st: posix.stat_t
-		if posix.lstat(cstr(full), &st) != .OK do continue
-		if posix.S_ISDIR(st.st_mode) do n += sum_dir(full, s)
-		else do n += i64(st.st_size)
+		e := dir_next(&it) or_break
+		full := strings.concatenate({path, "/", e.name}, context.temp_allocator)
+		if e.kind == .Dir do n += sum_dir(full, s)
+		else if e.size >= 0 do n += e.size // Windows lists sizes
+		else if _, size, ok := path_kind(full); ok do n += size // not following symlinks
 	}
 	return n
 }
@@ -78,10 +70,10 @@ sum_dir :: proc(path: string, s: ^Scan) -> i64 {
 scan_node :: proc(path, name: string, depth: int, s: ^Scan, a: mem.Allocator) -> ^SNode {
 	node := new(SNode, a)
 	node.name = strings.clone(name, a)
-	st: posix.stat_t
-	if posix.lstat(cstr(path), &st) != .OK do return node
-	if !posix.S_ISDIR(st.st_mode) {
-		node.size = i64(st.st_size)
+	kind, size, ok := path_kind(path)
+	if !ok do return node
+	if kind != .Dir {
+		node.size = size
 		return node
 	}
 	node.is_dir = true
@@ -89,19 +81,17 @@ scan_node :: proc(path, name: string, depth: int, s: ^Scan, a: mem.Allocator) ->
 		node.size = sum_dir(path, s)
 		return node
 	}
-	d := posix.opendir(cstr(path))
-	if d == nil do return node
+	it, dok := dir_open(path)
+	if !dok do return node
 	kids := make([dynamic]^SNode, context.temp_allocator)
 	for !sync.atomic_load(&s.cancel) {
-		ent := posix.readdir(d)
-		if ent == nil do break
-		kname := string(cstring(&ent.d_name[0]))
-		if kname == "." || kname == ".." do continue
+		e := dir_next(&it) or_break
+		kname := e.name
 		k := scan_node(strings.concatenate({path, "/", kname}, context.temp_allocator), kname, depth + 1, s, a)
 		node.size += k.size
 		append(&kids, k)
 	}
-	posix.closedir(d)
+	dir_close(&it)
 	slice.sort_by(kids[:], proc(x, y: ^SNode) -> bool {return x.size > y.size})
 	keep := 0
 	for k in kids do if keep < 64 && k.size * 400 >= node.size && k.size > 0 do keep += 1
@@ -114,16 +104,10 @@ scan_worker :: proc(s: ^Scan) {
 	// only this thread allocates from the arena; the main thread reads nodes only after
 	// they were appended to s.top (under the lock), and arena memory never moves
 	a := virtual.arena_allocator(&s.arena)
-	d := posix.opendir(cstr(s.path))
-	if d != nil {
+	if it, ok := dir_open(s.path); ok {
 		names := make([dynamic]string, context.temp_allocator)
-		for {
-			ent := posix.readdir(d)
-			if ent == nil do break
-			n := string(cstring(&ent.d_name[0]))
-			if n != "." && n != ".." do append(&names, strings.clone(n, context.temp_allocator))
-		}
-		posix.closedir(d)
+		for e in dir_next(&it) do append(&names, strings.clone(e.name, context.temp_allocator))
+		dir_close(&it)
 		sync.mutex_lock(&sb.lock)
 		s.total = len(names)
 		sync.mutex_unlock(&sb.lock)

@@ -8,7 +8,6 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:sync"
-import "core:sys/posix"
 import "core:thread"
 import "core:time"
 import gf "../core"
@@ -38,10 +37,7 @@ Op :: struct {
 
 @(private = "file")
 join_disk_line :: proc(op: ^Op) {
-	st: posix.stat_t
-	if len(op.pairs) > 0 && posix.stat(strings.clone_to_cstring(filepath.dir(op.pairs[0][1]), context.temp_allocator), &st) == .OK {
-		op.dev = u64(st.st_dev)
-	}
+	if len(op.pairs) > 0 do op.dev, _ = device_of(filepath.dir(op.pairs[0][1]))
 	sync.mutex_lock(&disk_mu)
 	if disk_line == nil do disk_line = make([dynamic]^Op, runtime.heap_allocator()) // shared with the workers
 	append(&disk_line, op)

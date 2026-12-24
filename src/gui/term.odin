@@ -6,32 +6,10 @@ package main
 // Wayland can't embed another app's window, so ame-Terminal is one click away instead
 // (端末で開く / the panel's button opens the configured terminal in the same folder).
 
-import "core:c"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import "core:sys/posix"
-
-foreign import libc_term "system:c"
-@(default_calling_convention = "c")
-foreign libc_term {
-	@(link_name = "ioctl") c_ioctl :: proc(fd: c.int, req: c.ulong, #c_vararg args: ..any) -> c.int ---
-	@(link_name = "execve") c_execve :: proc(path: cstring, argv: [^]cstring, envp: [^]cstring) -> c.int ---
-}
-
-when ODIN_OS == .Linux {
-	TIOCSWINSZ :: 0x5414
-	TIOCSCTTY :: 0x540E
-} else {
-	TIOCSWINSZ :: 0x80087467
-	TIOCSCTTY :: 0x20007461
-}
-
-@(private = "file")
-Winsize :: struct {
-	row, col, xpix, ypix: u16,
-}
 
 // A cell: colors are 0xRRGGBB with C_SET (0 = the default color); attributes ride in fg.
 Cell :: struct {
@@ -46,8 +24,7 @@ A_UL :: u32(1) << 27
 TERM_HISTORY :: 1000 // lines kept above the screen
 
 Term :: struct {
-	fd:                     posix.FD,
-	pid:                    posix.pid_t,
+	using pty:              Pty, // the program and its pseudo-terminal (pty_<os>.odin)
 	cols, rows:             int,
 	grid:                   [dynamic]Cell, // rows*cols
 	saved:                  [dynamic]Cell, // the main screen while the alternate one is up
@@ -67,7 +44,6 @@ Term :: struct {
 	utf:                    [4]u8,
 	un, need:               int,
 	exited:                 bool,
-	status:                 c.int,
 }
 
 // ---------------------------------------------------------------------------
@@ -399,133 +375,13 @@ term_resize :: proc(t: ^Term, cols, rows: int) {
 	t.cy = clamp(t.cy - shift, 0, rows - 1)
 	t.cx = clamp(t.cx, 0, cols - 1)
 	t.view_off = 0
-	if t.fd > 0 {
-		ws := Winsize{u16(rows), u16(cols), 0, 0}
-		c_ioctl(c.int(t.fd), TIOCSWINSZ, &ws)
-	}
+	pty_resize(t, cols, rows)
 }
 
 // ---------------------------------------------------------------------------
 // The pseudo-terminal
 
-// Runs argv on a new pty in dir. nil if it can't start.
-term_spawn :: proc(argv: []string, dir: string, cols, rows: int) -> ^Term {
-	fd := posix.posix_openpt({.RDWR, .NOCTTY})
-	if fd < 0 do return nil
-	if posix.grantpt(fd) != .OK || posix.unlockpt(fd) != .OK {
-		posix.close(fd)
-		return nil
-	}
-	slave := strings.clone_to_cstring(string(posix.ptsname(fd)), context.temp_allocator)
-	// everything the child needs is prepared here: after fork only async-signal-safe calls
-	exe := find_in_path(argv[0])
-	if exe == "" {
-		posix.close(fd)
-		return nil
-	}
-	cexe := strings.clone_to_cstring(exe, context.temp_allocator)
-	cargs := make([dynamic]cstring, context.temp_allocator)
-	for a in argv do append(&cargs, strings.clone_to_cstring(a, context.temp_allocator))
-	append(&cargs, nil)
-	env := make([dynamic]cstring, context.temp_allocator)
-	envs, _ := os.environ(context.temp_allocator)
-	for e in envs {
-		if strings.has_prefix(e, "TERM=") || strings.has_prefix(e, "COLORTERM=") || strings.has_prefix(e, "COLUMNS=") || strings.has_prefix(e, "LINES=") do continue
-		append(&env, strings.clone_to_cstring(e, context.temp_allocator))
-	}
-	append(&env, "TERM=xterm-256color", "COLORTERM=truecolor", nil)
-	cdir := strings.clone_to_cstring(dir, context.temp_allocator)
-	ws := Winsize{u16(rows), u16(cols), 0, 0}
-	c_ioctl(c.int(fd), TIOCSWINSZ, &ws)
-	pid := posix.fork()
-	if pid == 0 {
-		posix.setsid()
-		s := posix.open(slave, {.RDWR})
-		if s < 0 do posix._exit(127)
-		c_ioctl(c.int(s), TIOCSCTTY, c.int(0))
-		posix.dup2(s, 0)
-		posix.dup2(s, 1)
-		posix.dup2(s, 2)
-		if s > 2 do posix.close(s)
-		posix.close(fd)
-		posix.chdir(cdir)
-		c_execve(cexe, raw_data(cargs), raw_data(env))
-		posix._exit(127)
-	}
-	if pid < 0 {
-		posix.close(fd)
-		return nil
-	}
-	posix.fcntl(fd, .SETFL, posix.fcntl(fd, .GETFL) | posix.O_NONBLOCK)
-	posix.fcntl(fd, .SETFD, posix.FD_CLOEXEC) // other children (xdg-open…) don't get it
-	t := new(Term)
-	term_init(t, cols, rows)
-	t.fd, t.pid = fd, pid
-	return t
-}
-
-find_in_path :: proc(name: string) -> string {
-	if strings.contains_rune(name, '/') do return name if os.exists(name) else ""
-	for d in strings.split(os.get_env("PATH", context.temp_allocator), ":", context.temp_allocator) {
-		p, _ := filepath.join({d if d != "" else ".", name}, context.temp_allocator)
-		if fi, err := os.stat(p, context.temp_allocator); err == nil && fi.type != .Directory do return p
-	}
-	return ""
-}
-
-term_write :: proc(t: ^Term, s: string) {
-	if t == nil || t.exited do return
-	data := transmute([]u8)s
-	for len(data) > 0 {
-		n := posix.write(t.fd, raw_data(data), len(data))
-		if n <= 0 do break
-		data = data[n:]
-	}
-}
-
-// Reads what the program wrote; true if the screen changed.
-term_read :: proc(t: ^Term) -> bool {
-	if t == nil || t.exited do return false
-	buf: [16384]u8 = ---
-	changed := false
-	reply := make([dynamic]u8, context.temp_allocator)
-	for {
-		n := posix.read(t.fd, &buf[0], len(buf))
-		if n > 0 {
-			term_feed(t, buf[:n], &reply)
-			changed = true
-			continue
-		}
-		if n < 0 && posix.errno() == .EAGAIN do break
-		// EOF / EIO: the program is gone
-		t.exited = true
-		posix.waitpid(t.pid, &t.status, {})
-		posix.close(t.fd)
-		changed = true
-		break
-	}
-	if len(reply) > 0 do term_write(t, string(reply[:]))
-	if changed do t.view_off = 0
-	return changed
-}
-
-term_kill :: proc(t: ^Term) {
-	if t == nil do return
-	if !t.exited {
-		posix.kill(-t.pid, .SIGHUP) // its whole session
-		posix.kill(t.pid, .SIGHUP)
-		posix.close(t.fd)
-		posix.waitpid(t.pid, &t.status, {})
-	}
-	term_free(t)
-	free(t)
-}
-
-// The shell is waiting at its prompt (no program of its own in the foreground).
-term_idle :: proc(t: ^Term) -> bool {return t != nil && !t.exited && posix.tcgetpgrp(t.fd) == t.pid}
-
-// The shell's current folder, "" if unknown (proc_cwd_<os>.odin).
-term_cwd :: proc(t: ^Term) -> string {return proc_cwd(t.pid)}
+// Starting, reading, writing and ending the program: pty_<os>.odin.
 
 // ---------------------------------------------------------------------------
 // The panel
@@ -557,8 +413,7 @@ real_dir :: proc() -> string {
 
 @(private = "file")
 start_shell :: proc() -> bool {
-	sh := cfg.shell if cfg.shell != "" else os.get_env("SHELL", context.temp_allocator)
-	if sh == "" do sh = "/bin/sh"
+	sh := cfg.shell if cfg.shell != "" else default_shell()
 	tp.shell = term_spawn({sh}, real_dir(), 80, 12)
 	if tp.shell == nil {
 		toastf(tr("シェル「%s」を起動できません"), sh)
@@ -588,7 +443,7 @@ term_run_shell :: proc(cmd: string) {
 		toastf(tr("端末で別のコマンドが動いています"))
 		return
 	}
-	term_write(tp.shell, strings.concatenate({"\x05\x15", cmd, "\r"}, context.temp_allocator)) // end + kill line: a clean prompt first
+	term_write(tp.shell, strings.concatenate({LINE_CLEAR, cmd, "\r"}, context.temp_allocator)) // a clean prompt first
 }
 
 // Runs a program in the panel instead of the shell until it exits (e.g. $EDITOR).
@@ -601,10 +456,10 @@ term_run_job :: proc(argv: []string, dir: string) -> bool {
 	return true
 }
 
-// Wake-up fds for plat_wait.
-term_fds :: proc(out: ^[dynamic]posix.FD) {
-	if tp.shell != nil && !tp.shell.exited do append(out, tp.shell.fd)
-	if tp.job != nil && !tp.job.exited do append(out, tp.job.fd)
+// Wake-ups for plat_wait.
+term_fds :: proc(out: ^[dynamic]Wfd) {
+	if tp.shell != nil && !tp.shell.exited do pty_wfds(tp.shell, out)
+	if tp.job != nil && !tp.job.exited do pty_wfds(tp.job, out)
 }
 
 // Reads the terminals, keeps folders in step; true if something must be redrawn.
@@ -613,10 +468,10 @@ term_poll :: proc() -> bool {
 	if tp.job != nil && term_read(tp.job) {
 		changed = true
 		if tp.job.exited {
-			st := tp.job.status
+			ok := pty_exit_ok(tp.job)
 			term_kill(tp.job)
 			tp.job = nil
-			job_finished(posix.WIFEXITED(st) && posix.WEXITSTATUS(st) == 0)
+			job_finished(ok)
 			if tp.shell == nil do tp.open = false
 		}
 	}
@@ -645,8 +500,7 @@ term_follow :: proc() {
 	if !term_idle(tp.shell) do return
 	delete(tp.synced)
 	tp.synced = strings.clone(app.cwd)
-	// leading space: not saved in the shell's history (HISTCONTROL=ignorespace / setopt histignorespace)
-	term_write(tp.shell, strings.concatenate({"\x05\x15 cd -- ", shell_quote(app.cwd), "\r"}, context.temp_allocator))
+	term_write(tp.shell, cd_command(app.cwd))
 }
 
 // A key while the panel has focus; false lets the app handle it (F4, the palette…).

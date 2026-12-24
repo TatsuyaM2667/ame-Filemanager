@@ -10,7 +10,6 @@ package main
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import "core:sys/posix"
 
 servers: [dynamic]string // "user@host:/path", in the order they were added
 

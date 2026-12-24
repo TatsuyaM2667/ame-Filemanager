@@ -9,7 +9,6 @@ import "core:image"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import "core:sys/posix"
 
 THUMB_SIZE :: 128
 MAX_THUMBS :: 240 // ~15 MB at most
@@ -116,7 +115,7 @@ thumb_get :: proc(path: string, mtime: i64, kind: Kind) -> ^Thumb {
 	if (!own && !have_tool("ffmpeg")) || thumb_jobs >= MAX_THUMB_JOBS do return nil
 	_ = os.make_directory_all(filepath.dir(cp))
 	tmp := strings.concatenate({cp, ".tmp.png"})
-	pid: posix.pid_t
+	pid: Pid
 	if own {
 		exe, _ := os.get_executable_path(context.temp_allocator)
 		pid = spawn({exe, "--render", "thumb", path, tmp})

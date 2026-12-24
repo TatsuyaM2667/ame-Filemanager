@@ -1,3 +1,4 @@
+#+build linux, freebsd, openbsd, netbsd, darwin
 package main
 
 // Directory change notifications (inotify on Linux, kqueue on FreeBSD) and a wake-up

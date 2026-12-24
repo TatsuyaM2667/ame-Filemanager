@@ -13,7 +13,6 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import "core:sys/posix"
 import "core:mem/virtual"
 import "core:time"
 import "core:sync"
@@ -36,12 +35,12 @@ new_file_ok :: proc() {
 	name := strings.trim_space(edit_str(&app.dlg_edit))
 	if name_problem(name) != "" do return
 	path := full_path(name)
-	fd := posix.open(strings.clone_to_cstring(path, context.temp_allocator), {.WRONLY, .CREAT, .EXCL, .CLOEXEC}, {.IRUSR, .IWUSR, .IRGRP, .IROTH})
-	if fd < 0 {
+	f, err := os.open(path, {.Write, .Create, .Excl})
+	if err != nil {
 		toastf(tr("ファイルを作成できません"))
 		return
 	}
-	posix.close(fd)
+	os.close(f)
 	push_undo(.Mkdir, {{"", path}}) // undo removes it only while still empty
 	app.dialog = .None
 	select_after_reload(name)
@@ -187,17 +186,14 @@ dir_counts_clear :: proc() {
 dir_count :: proc(path: string) -> int {
 	if n, ok := counts[path]; ok do return n
 	n := -1
-	if d := posix.opendir(strings.clone_to_cstring(path, context.temp_allocator)); d != nil {
+	if it, ok := dir_open(path); ok {
 		n = 0
 		for n < 100_000 {
-			ent := posix.readdir(d)
-			if ent == nil do break
-			name := cstring(&ent.d_name[0])
-			if name == "." || name == ".." do continue
-			if !app.show_hidden && ent.d_name[0] == '.' do continue
+			e := dir_next(&it) or_break
+			if !app.show_hidden && e.name[0] == '.' do continue
 			n += 1
 		}
-		posix.closedir(d)
+		dir_close(&it)
 	}
 	counts[strings.clone(path)] = n
 	return n
@@ -218,12 +214,8 @@ draw_free_space :: proc(w, H: f32) {
 		delete(space.path)
 		space.path = strings.clone(app.cwd)
 		space.at = ticks_ms()
-		st: posix.statvfs_t
-		space.ok = !is_tag_view() && posix.statvfs(strings.clone_to_cstring(app.cwd, context.temp_allocator), &st) == .OK
-		if space.ok {
-			space.free = u64(st.f_bavail) * u64(st.f_frsize)
-			space.total = u64(st.f_blocks) * u64(st.f_frsize)
-		}
+		space.ok = false
+		if !is_tag_view() do space.free, space.total, space.ok = disk_space(app.cwd)
 	}
 	if !space.ok || space.total == 0 do return
 	r := Rect{0, H - px(52), w, px(52)}

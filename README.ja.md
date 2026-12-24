@@ -3,8 +3,9 @@
 [English](README.md) | **日本語**
 
 **Odin** だけで書いた、GNOME Files 風の半透明ファイルマネージャーです。Filee のような
-「ドラッグで変換」を標準で内蔵しています。Wayland と直接やり取りするので GTK も SDL も GPU も使わず、
-待機中は **CPU 0%・メモリ約 20〜35MB**（大半はウィンドウの絵そのもの）です。
+「ドラッグで変換」を標準で内蔵しています。ウィンドウシステム（Wayland・X11・macOS の AppKit・Windows の Win32）と
+直接やり取りするので GTK も SDL も GPU も使わず、待機中は **CPU 0%・メモリ約 20〜35MB**（大半はウィンドウの絵そのもの）です。
+ビルドごとにその OS のコードとライブラリだけが入ります（Wayland 版に X11 は入らず、macOS 版に D-Bus は入らず、Windows 版に POSIX は入りません）。
 
 ## 機能
 
@@ -155,6 +156,42 @@ libwayland、libxkbcommon、FreeType、bsdtar。フォントは Adwaita Sans・N
 
 背景の不透明度: `GF_OPACITY=0.85 ame-filemanager`（既定 0.7）。
 
+### X11 のデスクトップ
+
+Wayland のセッションが無い（`WAYLAND_DISPLAY` が空で `DISPLAY` がある）と、`./install.sh` は自動で X11 版を作ります。
+明示するなら `BACKEND=x11 ./install.sh` か `make build-x11`。libwayland と libxkbcommon の代わりに libX11 と libXext だけを
+リンクします（Debian: `libx11-dev libxext-dev`、Fedora: `libX11-devel libXext-devel`、Arch: `libx11 libxext`）。日本語入力は XIM です。
+
+### OpenBSD と NetBSD
+
+`./install.sh`（上と同じく Wayland か X11）。OpenBSD: `pkg_add odin freetype libarchive ffmpeg`（X11 は標準で入っています）。
+NetBSD: `pkgin install freetype2 libarchive ffmpeg` とソースからビルドした Odin。パッケージのページは `pkg_info` を読み、削除は doas か sudo で行います。
+
+### macOS
+
+```bash
+brew install freetype
+brew install --cask font-symbols-only-nerd-font   # アイコン
+./install-macos.sh            # → ~/Applications/Ame-FileManager.app
+```
+
+AppKit のウィンドウ（影と角丸はシステムが描きます）、Finder のゴミ箱（元の場所を覚えているので「元に戻す」で戻せます）、
+システムのフォント（SF・ヒラギノ）、ファイルを開くのは `open`、ドライブの取り出しは `diskutil eject`。
+SMB のサーバーはシステムが `/Volumes` にマウントします。SFTP には sshfs（macFUSE）が要ります。パッケージのページは Homebrew を一覧します。
+
+### Windows
+
+```powershell
+vcpkg install freetype:x64-windows   # VCPKG_ROOT を設定しておく
+.\install-windows.ps1                # → %LOCALAPPDATA%\Programs\Ame-FileManager とスタートメニュー
+```
+
+レイヤードウィンドウの Win32 版（ピクセル単位の透明、毎フレーム変わった部分だけを送ります）、ごみ箱（エクスプローラーで開き、
+「元に戻す」で戻せます）、imm32 による日本語入力、エクスプローラーと同じ形式のクリップボード（互いに切り取り・コピー・貼り付け可）、
+ドライブ文字からのドライブ一覧、「設定 › アプリ」と同じインストール済みアプリ（削除はそのアプリのアンインストーラー）、
+ConPTY の端末パネル（PowerShell。config.ame の `shell` で変更可）。圧縮ファイルは Windows に付属の `tar.exe` で扱います。
+まだできないこと: ウィンドウの外のアプリへのファイルのドラッグ（ウィンドウ内は可）、端末の `cd` に表示が付いていくこと。
+
 ## キー操作
 
 | キー | 動作 |
@@ -205,8 +242,10 @@ libwayland、libxkbcommon、FreeType、bsdtar。フォントは Adwaita Sans・N
 ## 構成
 
 ```
-src/core/    Odin のコア: ファイル操作・ゴミ箱（CLI 用に C ABI のライブラリとしてもビルド）
-src/gui/     Odin の GUI: Wayland クライアント (wl.odin)、描画 (draw.odin)、フォント (font.odin)、
+src/core/    Odin のコア: ファイル操作・OS ごとのゴミ箱（freedesktop・Finder・ごみ箱）（CLI 用に C ABI のライブラリとしてもビルド）
+src/gui/     Odin の GUI: ウィンドウ — Wayland (wl.odin)・X11 (x11.odin)・macOS (cocoa_darwin.odin)・
+             Windows (win32_windows.odin)、共通部分は plat.odin。OS ごとのファイル（*_linux・*_bsd・*_darwin・
+             *_windows・*_unix: プロセス・フォルダー・端末・マウント・パッケージ・フォント）、描画 (draw.odin)、フォント (font.odin)、
              SVG 描画 (svg.odin)、本体 (app.odin)、変換 (convert.odin)、プレビュー・ビューアー
              （--render の別プロセスを含む）、圧縮ファイル、音楽、並べ替え (sorting.odin)、
              ドラッグ＆ドロップ (dnd.odin)、言語・フレームワークのアイコン (lang.odin)、

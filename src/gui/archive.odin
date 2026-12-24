@@ -3,11 +3,9 @@ package main
 // Extract / compress via bsdtar (libarchive: zip, tar.*, 7z, rar, iso, cpio, deb, rpm, ...)
 // and the single-file decompressors. Runs as background processes; the UI never blocks.
 
-import "core:c"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import "core:sys/posix"
 
 // Longest suffixes first so ".tar.gz" wins over ".gz".
 ARCHIVE_EXTS :: []string {
@@ -24,7 +22,7 @@ Job_Kind :: enum {
 }
 
 Job :: struct {
-	pid:   posix.pid_t,
+	pid:   Pid,
 	kind:  Job_Kind,
 	label: string, // archive / output name for messages
 	dest:  string, // Extract: folder we created; Convert: output file
@@ -59,12 +57,12 @@ archive_kind :: proc(name: string) -> (stem: string, tool: string, ok: bool) {
 	return "", "", false
 }
 
-spawned: [dynamic]posix.pid_t // children of spawn(), reaped by reap_jobs
-spawned_fds: [dynamic]posix.FD // their pidfds (Linux; -1 elsewhere): readable when the child exits
+spawned: [dynamic]Pid // children of spawn(), reaped by reap_jobs
+spawned_fds: [dynamic]Wfd // their pidfds (Linux) or handles (Windows); -1 elsewhere: ready when the child exits
 
 // Starts a process; returns its pid (0 on failure). Its pidfd is polled so the main loop
 // wakes when it exits (no periodic waitpid); reap_jobs reaps it with waitpid.
-spawn :: proc(cmd: []string, dir := "", stderr_path := "") -> posix.pid_t {
+spawn :: proc(cmd: []string, dir := "", stderr_path := "") -> Pid {
 	desc := os.Process_Desc{command = cmd, working_dir = dir}
 	if stderr_path != "" {
 		if f, ferr := os.create(stderr_path); ferr == nil {
@@ -74,16 +72,9 @@ spawn :: proc(cmd: []string, dir := "", stderr_path := "") -> posix.pid_t {
 	}
 	p, err := os.process_start(desc)
 	if err != nil do return 0
-	append(&spawned, posix.pid_t(p.pid))
-	fd := posix.FD(-1)
-	when ODIN_OS == .Linux { // os.process_start opened a pidfd
-		if p.handle != 0 && p.handle != ~uintptr(0) {
-			fd = posix.FD(p.handle)
-			posix.fcntl(fd, .SETFD, posix.FD_CLOEXEC)
-		}
-	}
-	append(&spawned_fds, fd)
-	return posix.pid_t(p.pid)
+	append(&spawned, Pid(p.pid))
+	append(&spawned_fds, exit_waitable(p))
+	return Pid(p.pid)
 }
 
 extract :: proc(vi: int) {
@@ -109,7 +100,7 @@ extract :: proc(vi: int) {
 			return
 		}
 		job.kind, job.dest = .Extract, strings.clone(dest)
-		job.pid = spawn({"bsdtar", "-xf", src, "-C", dest})
+		job.pid = spawn({TAR, "-xf", src, "-C", dest})
 	}
 	if job.pid == 0 {
 		toastf(tr("展開ツールを起動できません（bsdtar / %s が必要です）"), tool if tool != "" else "libarchive")
@@ -124,7 +115,7 @@ extract :: proc(vi: int) {
 
 compress :: proc(out_name: string) {
 	names := make([dynamic]string, context.temp_allocator)
-	append(&names, "bsdtar", "-a", "-cf", full_path(out_name), "--")
+	append(&names, TAR, "-a", "-cf", full_path(out_name), "--")
 	for vi in selection() do append(&names, app.entries[vi].name)
 	if len(names) == 5 do return
 	pid := spawn(names[:], app.cwd) // -a: format from the extension (.zip, .tar.gz, .tar.xz, .7z ...)
@@ -159,17 +150,17 @@ flatten :: proc(dest: string) {
 reap_jobs :: proc() -> bool {
 	done := false
 	for k := len(spawned) - 1; k >= 0; k -= 1 {
-		status: c.int
-		pid := posix.waitpid(spawned[k], &status, {.NOHANG})
-		if pid == 0 do continue // still running
-		if spawned_fds[k] >= 0 do posix.close(spawned_fds[k])
+		pid := spawned[k]
+		st := proc_reap(pid)
+		if st == .Running do continue
+		close_waitable(spawned_fds[k])
 		unordered_remove(&spawned, k)
 		unordered_remove(&spawned_fds, k)
-		if pid < 0 do continue // already reaped by whoever waited for it (viewer audio, video)
+		if st == .Gone do continue
 		if music_child_exited(pid) do continue
 		for j, i in jobs {
 			if j.pid != pid do continue
-			ok := posix.WIFEXITED(status) && posix.WEXITSTATUS(status) == 0
+			ok := st == .Ok
 			switch j.kind {
 			case .Extract:
 				if ok do flatten(j.dest)
@@ -213,8 +204,8 @@ reap_jobs :: proc() -> bool {
 }
 
 
-// The children's pidfds, for the main loop's poll.
-child_fds :: proc(out: ^[dynamic]posix.FD) {
+// What tells the main loop a child exited.
+child_fds :: proc(out: ^[dynamic]Wfd) {
 	for fd in spawned_fds do if fd >= 0 do append(out, fd)
 }
 

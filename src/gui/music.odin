@@ -18,7 +18,6 @@ import "core:slice"
 import "core:strconv"
 import "core:strings"
 import "core:sync"
-import "core:sys/posix"
 import "core:thread"
 
 I_PLAY :: 0xf04b
@@ -70,7 +69,7 @@ Music :: struct {
 	pos:       int, // index into order
 	shuffle:   bool,
 	repeat:    Repeat,
-	pid:       posix.pid_t,
+	pid:       Pid,
 	paused:    bool,
 	start_ms:  i64, // wall clock when position 0 would have been
 	paused_at: f64,
@@ -266,10 +265,7 @@ music_kill :: proc() {
 	if mu.pid == 0 do return
 	pid := mu.pid
 	mu.pid = 0 // reap_jobs must not treat this exit as "song finished"
-	posix.kill(pid, .SIGCONT)
-	posix.kill(pid, .SIGTERM)
-	status: i32
-	posix.waitpid(pid, &status, {})
+	proc_end(pid)
 }
 
 music_stop :: proc() {
@@ -290,12 +286,12 @@ music_toggle :: proc() {
 		return
 	}
 	if mu.paused {
-		posix.kill(mu.pid, .SIGCONT)
+		proc_pause(mu.pid, false)
 		mu.start_ms = ticks_ms() - i64(mu.paused_at * 1000)
 		mu.paused = false
 	} else {
 		mu.paused_at = music_pos()
-		posix.kill(mu.pid, .SIGSTOP)
+		proc_pause(mu.pid, true)
 		mu.paused = true
 	}
 	video_pause(mu.paused)
@@ -339,7 +335,7 @@ music_seek :: proc(t: f64) {
 }
 
 // Called by reap_jobs for every exited child; true if it was the player.
-music_child_exited :: proc(pid: posix.pid_t) -> bool {
+music_child_exited :: proc(pid: Pid) -> bool {
 	if pid != mu.pid || pid == 0 do return false
 	mu.pid = 0
 	music_step(1, true)

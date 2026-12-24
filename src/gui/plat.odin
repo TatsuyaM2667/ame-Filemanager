@@ -13,14 +13,23 @@ import "core:time"
 X11 :: #config(X11, false)
 
 // What opening the window needs, for the message when it can't.
-PLAT_NEEDS :: "no window server" when ODIN_OS == .Darwin else "DISPLAY not set or the X server refused" when X11 else "WAYLAND_DISPLAY not set or the compositor lacks xdg-shell"
+PLAT_NEEDS :: "no window server" when ODIN_OS == .Darwin || ODIN_OS == .Windows else "DISPLAY not set or the X server refused" when X11 else "WAYLAND_DISPLAY not set or the compositor lacks xdg-shell"
 
 when ODIN_OS != .Darwin {
 	system_language :: proc() -> string {return ""} // the locale variables say it
 }
 
+// The top of the tree a path is in: "/" — or its drive, "C:\\", on Windows.
+root_of :: proc(path: string) -> string {
+	when ODIN_OS == .Windows do if len(path) >= 2 && path[1] == ':' do return strings.concatenate({path[:2], "\\"}, context.temp_allocator)
+	return "/"
+}
+
+// libarchive's tar: Windows ships it as tar.exe.
+TAR :: "tar" when ODIN_OS == .Windows else "bsdtar"
+
 // Opens a file or folder in the app the system picks for it.
-OPEN_TOOL :: "open" when ODIN_OS == .Darwin else "xdg-open"
+OPEN_TOOL :: "open" when ODIN_OS == .Darwin else "explorer.exe" when ODIN_OS == .Windows else "xdg-open"
 
 // xkb keysyms used by the app
 K_BACKSPACE :: 0xff08
@@ -181,4 +190,11 @@ uri_path :: proc(uri: string) -> string {
 	if i := strings.index_byte(p, '/'); i > 0 do p = p[i:] // file://host/path
 	else if i < 0 do return ""
 	return url_decode(p, context.temp_allocator)
+}
+
+// A temp-allocated copy of a literal list (one that outlives the expression).
+slice_of :: proc(items: []string) -> []string {
+	out := make([]string, len(items), context.temp_allocator)
+	copy(out, items)
+	return out
 }

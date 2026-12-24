@@ -12,7 +12,7 @@ scan_system :: proc(out: ^[dynamic]Package, a: mem.Allocator) {
 		fields := strings.fields(f[0], context.temp_allocator)
 		if len(fields) < 1 do continue
 		n, v := split_name_version(fields[0])
-		append(out, Package{strings.clone(n, a), strings.clone(v, a), strings.clone(strings.join(fields[1:], " ", context.temp_allocator), a), -1, .Pkg_Add, fields[0] in manual, false, false, ""})
+		append(out, Package{strings.clone(n, a), strings.clone(v, a), strings.clone(strings.join(fields[1:], " ", context.temp_allocator), a), -1, .Pkg_Add, fields[0] in manual, false, false, "", ""})
 	}
 }
 

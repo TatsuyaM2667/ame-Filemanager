@@ -12,7 +12,6 @@ import "core:fmt"
 import "core:math"
 import "core:path/filepath"
 import "core:strings"
-import "core:sys/posix"
 
 Drop_Kind :: enum u8 {
 	None, Dir, Trash, Tag,
@@ -134,10 +133,9 @@ draw_ghost :: proc(x, y, sc: f32) {
 
 @(private = "file")
 same_device :: proc(a, b: string) -> bool {
-	sa, sb: posix.stat_t
-	if posix.stat(strings.clone_to_cstring(a, context.temp_allocator), &sa) != .OK do return false
-	if posix.stat(strings.clone_to_cstring(b, context.temp_allocator), &sb) != .OK do return false
-	return sa.st_dev == sb.st_dev
+	da, aok := device_of(a)
+	db, bok := device_of(b)
+	return aok && bok && da == db
 }
 
 // Like GNOME Files: move within a drive, copy across drives; Ctrl copies, Shift moves.

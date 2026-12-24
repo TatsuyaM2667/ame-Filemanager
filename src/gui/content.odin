@@ -5,14 +5,12 @@ package main
 // .gitignore'd and binary files — otherwise grep -r). Runs in a worker thread with a
 // child process that is killed when the query changes; at most 2000 hits, 30 s.
 
-import "core:c"
 import "core:mem"
 import "core:mem/virtual"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:sync"
-import "core:sys/posix"
 import "core:thread"
 
 CONTENT_MAX :: 2000
@@ -51,7 +49,6 @@ content_worker :: proc(j: ^Content_Job) {
 	os.close(w)
 	defer os.close(r)
 	if serr != nil do return
-	fd := posix.FD(os.fd(r))
 	pending := make([dynamic]u8)
 	defer delete(pending)
 	chunk: [16384]u8
@@ -59,10 +56,9 @@ content_worker :: proc(j: ^Content_Job) {
 	stop := false
 	for !stop {
 		if sync.atomic_load(&j.cancel) || ticks_ms() - start > 30_000 do break
-		pfd := posix.pollfd{fd = fd, events = {.IN}}
-		if posix.poll(&pfd, 1, c.int(30)) == 0 do continue // short: a new keystroke waits for this
-		n := posix.read(fd, &chunk[0], len(chunk))
-		if n <= 0 do break
+		n := pipe_read(r, chunk[:], 30) // short: a new keystroke waits for this
+		if n == 0 do continue
+		if n < 0 do break
 		append(&pending, ..chunk[:n])
 		for {
 			nl := -1
