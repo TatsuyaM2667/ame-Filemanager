@@ -200,8 +200,8 @@ Recycle Bin (opened in Explorer; undo puts items back), IME through imm32, the c
 in Explorer's format (cut / copy / paste between both), drives from the drive letters, installed
 apps from Settings › Apps (removal runs the app's own uninstaller) and a ConPTY terminal panel
 (PowerShell; `shell` in config.ame picks another). `tar.exe`, which comes with Windows, handles
-archives. Not yet: dragging files out of the window onto other apps (inside it works), and the
-view following the terminal's `cd`.
+archives. Files dragged out of the window go to Explorer, the desktop or any app as from Explorer
+itself (the ghost follows the pointer). Not yet: the view following the terminal's `cd`.
 
 ## Keys
 

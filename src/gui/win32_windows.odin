@@ -14,6 +14,7 @@ foreign import gdi32 "system:Gdi32.lib"
 foreign import imm32 "system:Imm32.lib"
 foreign import shell32_w "system:Shell32.lib"
 foreign import kernel32_w "system:Kernel32.lib"
+foreign import ole32_w "system:Ole32.lib"
 
 @(private = "file")
 POINT :: struct {x, y: i32}
@@ -131,6 +132,16 @@ foreign shell32_w {
 	DragFinish :: proc(drop: win.HANDLE) ---
 }
 @(default_calling_convention = "system", private = "file")
+foreign ole32_w {
+	OleInitialize :: proc(reserved: rawptr) -> i32 ---
+	DoDragDrop :: proc(data: rawptr, source: ^Drop_Source, allowed: u32, effect: ^u32) -> i32 ---
+}
+@(default_calling_convention = "system", private = "file")
+foreign shell32_w {
+	SHParseDisplayName :: proc(name: win.LPCWSTR, ctx: rawptr, pidl: ^rawptr, sfgao_in: u32, sfgao_out: ^u32) -> i32 ---
+	SHCreateDataObject :: proc(folder: rawptr, n: u32, pidls: [^]rawptr, inner: rawptr, riid: ^win.GUID, out: ^rawptr) -> i32 ---
+}
+@(default_calling_convention = "system", private = "file")
 foreign kernel32_w {
 	GlobalAlloc :: proc(flags: u32, n: uint) -> win.HANDLE ---
 	GlobalLock :: proc(h: win.HANDLE) -> rawptr ---
@@ -169,10 +180,13 @@ W :: struct {
 	// clipboard
 	cf_effect, cf_png:       u32,
 	clip_seq:                u32,
-	// our own drag (inside the window only)
+	// our own drag: drawn by us inside the window, handed to OLE when it leaves
 	dragging:                bool,
 	drag_paths:              string,
 	drag_inside:             bool,
+	drag_icon:               []u32,
+	drag_iw, drag_ih:        i32,
+	ole_pending:             bool, // left the window: DoDragDrop starts once that frame is drawn
 }
 @(private = "file") w: W
 
@@ -288,9 +302,15 @@ drag_finish :: proc() {
 	if w.drag_inside {
 		append(&events, Ev{kind = .Dnd_Drop, text = strings.clone(w.drag_paths), button = 1 if .Ctrl in w.mods else 2})
 	}
-	w.dragging = false
+	drag_end()
+}
+
+@(private = "file")
+drag_end :: proc() {
+	w.dragging, w.ole_pending = false, false
 	delete(w.drag_paths)
-	w.drag_paths = ""
+	delete(w.drag_icon)
+	w.drag_paths, w.drag_icon = "", nil
 	append(&events, Ev{kind = .Drag_End})
 }
 
@@ -337,7 +357,10 @@ wndproc :: proc "system" (h: win.HWND, msg: u32, wp: uintptr, lp: int) -> int {
 			GetClientRect(h, &r)
 			inside := w.px >= 0 && w.py >= 0 && w.px * w.scale < f32(r.right) && w.py * w.scale < f32(r.bottom)
 			if inside do append(&events, Ev{kind = .Dnd_Motion, x = w.px, y = w.py, mods = w.mods})
-			else if w.drag_inside do append(&events, Ev{kind = .Dnd_Leave})
+			else if w.drag_inside {
+				append(&events, Ev{kind = .Dnd_Leave})
+				w.ole_pending = true // to Explorer, the desktop, a mail…: the system's drag from here
+			}
 			w.drag_inside = inside
 		}
 		append(&events, Ev{kind = .Motion, x = w.px, y = w.py, mods = w.mods})
@@ -457,7 +480,8 @@ plat_init :: proc(title, app_id: string, width, height: i32) -> bool {
 		GetWindowRect(w.hwnd, &r)
 		SetWindowPos(w.hwnd, nil, r.left, r.top, i32(f32(width) * w.scale), i32(f32(height) * w.scale), 0x0004 | 0x0010)
 	}
-	DragAcceptFiles(w.hwnd, true)
+	OleInitialize(nil) // dragging out (DoDragDrop) needs OLE on this thread
+	DragAcceptFiles(w.hwnd, true) // drops from other apps (and our own OLE drag coming back)
 	ImmAssociateContextEx(w.hwnd, nil, 0) // no input method until a text field asks (plat_text_input)
 	w.cf_effect = RegisterClipboardFormatW(win.L("Preferred DropEffect"))
 	w.cf_png = RegisterClipboardFormatW(win.L("PNG"))
@@ -468,6 +492,7 @@ plat_init :: proc(title, app_id: string, width, height: i32) -> bool {
 @(private = "file") shown: bool
 
 plat_wait :: proc(timeout_ms: int, extra: []Wfd = nil) -> (alive, redraw, timed_out: bool) {
+	if w.ole_pending do ole_drag() // the frame without the ghost is on screen now
 	if len(events) == 0 && !w.redraw {
 		handles: [63]win.HANDLE
 		n := 0
@@ -688,15 +713,134 @@ plat_get_clipboard_image :: proc() -> []u8 {
 }
 
 // ---------------------------------------------------------------------------
-// Our drag. shortcut: inside our own window only (folders, tabs, the sidebar); dropping
-// onto Explorer or other apps needs OLE DoDragDrop with COM data objects, not done yet.
+// Our drag: inside the window we draw it ourselves (folders, tabs, the sidebar); once it
+// leaves, the system carries it on with DoDragDrop. The data object is the shell's own
+// (SHCreateDataObject over the files), so Explorer, the desktop and other apps get exactly
+// what a drag from Explorer gives them, and Explorer itself does the move or copy.
+
+@(private = "file")
+Drop_Source :: struct {
+	vtbl: ^Drop_Source_Vtbl,
+}
+@(private = "file")
+Drop_Source_Vtbl :: struct {
+	query_interface:     proc "system" (this: ^Drop_Source, riid: ^win.GUID, out: ^rawptr) -> i32,
+	add_ref, release:    proc "system" (this: ^Drop_Source) -> u32,
+	query_continue_drag: proc "system" (this: ^Drop_Source, esc: win.BOOL, keys: u32) -> i32,
+	give_feedback:       proc "system" (this: ^Drop_Source, effect: u32) -> i32,
+}
+@(private = "file")
+source_vtbl := Drop_Source_Vtbl {
+	query_interface = proc "system" (this: ^Drop_Source, riid: ^win.GUID, out: ^rawptr) -> i32 {
+		IID_IUNKNOWN :: win.GUID{0x00000000, 0x0000, 0x0000, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
+		IID_IDROPSOURCE :: win.GUID{0x00000121, 0x0000, 0x0000, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
+		if riid^ == IID_IUNKNOWN || riid^ == IID_IDROPSOURCE {
+			out^ = this
+			return 0
+		}
+		out^ = nil
+		return i32(-2147467262) // E_NOINTERFACE
+	},
+	add_ref = proc "system" (this: ^Drop_Source) -> u32 {return 1}, // lives as long as the drag (static)
+	release = proc "system" (this: ^Drop_Source) -> u32 {return 1},
+	query_continue_drag = proc "system" (this: ^Drop_Source, esc: win.BOOL, keys: u32) -> i32 {
+		if esc do return 0x00040101 // DRAGDROP_S_CANCEL
+		if keys & 0x1 == 0 do return 0x00040100 // left button up: DRAGDROP_S_DROP
+		return 0
+	},
+	give_feedback = proc "system" (this: ^Drop_Source, effect: u32) -> i32 {
+		return 0x00040102 // DRAGDROP_S_USEDEFAULTCURSORS
+	},
+}
+@(private = "file") source := Drop_Source{&source_vtbl}
+
+// IDragSourceHelper: the ghost follows the pointer over other windows too.
+@(private = "file")
+Drag_Helper :: struct {
+	vtbl: ^struct {
+		query_interface:        rawptr,
+		add_ref:                rawptr,
+		release:                proc "system" (this: ^Drag_Helper) -> u32,
+		initialize_from_bitmap: proc "system" (this: ^Drag_Helper, img: ^SHDRAGIMAGE, data: rawptr) -> i32,
+		initialize_from_window: rawptr,
+	},
+}
+@(private = "file")
+SHDRAGIMAGE :: struct {
+	size:   SIZE,
+	offset: POINT,
+	bitmap: win.HANDLE,
+	key:    u32,
+}
+
+@(private = "file")
+data_object :: proc(paths: []string) -> rawptr {
+	pidls := make([dynamic]rawptr, context.temp_allocator)
+	defer for p in pidls do win.CoTaskMemFree(p)
+	for p in paths {
+		wp, _ := strings.replace_all(p, "/", "\\", context.temp_allocator)
+		pidl: rawptr
+		if SHParseDisplayName(win.utf8_to_wstring(wp, context.temp_allocator), nil, &pidl, 0, nil) >= 0 && pidl != nil do append(&pidls, pidl)
+	}
+	if len(pidls) == 0 do return nil
+	IID_IDATAOBJECT := win.GUID{0x0000010e, 0x0000, 0x0000, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}}
+	obj: rawptr
+	if SHCreateDataObject(nil, u32(len(pidls)), raw_data(pidls), nil, &IID_IDATAOBJECT, &obj) < 0 do return nil
+	return obj // absolute pidls with no parent folder: the shell resolves each from the desktop
+}
+
+@(private = "file")
+set_drag_image :: proc(data: rawptr) {
+	if len(w.drag_icon) == 0 do return
+	CLSID_DRAGDROPHELPER := win.GUID{0x4657278A, 0x411B, 0x11D2, {0x83, 0x9A, 0x00, 0xC0, 0x4F, 0xD9, 0x18, 0xD0}}
+	IID_IDRAGSOURCEHELPER := win.GUID{0xDE5BF786, 0x477A, 0x11D2, {0x83, 0x9D, 0x00, 0xC0, 0x4F, 0xD9, 0x18, 0xD0}}
+	helper: ^Drag_Helper
+	if win.CoCreateInstance(&CLSID_DRAGDROPHELPER, nil, 0x1, &IID_IDRAGSOURCEHELPER, (^rawptr)(&helper)) < 0 || helper == nil do return // CLSCTX_INPROC_SERVER
+	defer helper.vtbl.release(helper)
+	bi := BITMAPINFOHEADER{size = size_of(BITMAPINFOHEADER), width = w.drag_iw, height = -w.drag_ih, planes = 1, bit_count = 32}
+	bits: rawptr
+	bmp := CreateDIBSection(nil, &bi, 0, &bits, nil, 0)
+	if bmp == nil do return
+	copy(([^]u32)(bits)[:len(w.drag_icon)], w.drag_icon) // premultiplied BGRA, as the helper wants
+	img := SHDRAGIMAGE{size = {w.drag_iw, w.drag_ih}, offset = {w.drag_iw / 2, w.drag_ih / 2}, bitmap = bmp, key = 0xFFFFFFFF} // CLR_NONE
+	if helper.vtbl.initialize_from_bitmap(helper, &img, data) < 0 do DeleteObject(bmp) // on success the helper owns it
+}
+
+@(private = "file")
+ole_drag :: proc() {
+	w.ole_pending = false
+	if GetKeyState(0x01) >= 0 { // the button went up meanwhile: nothing to carry
+		drag_end()
+		return
+	}
+	data := data_object(strings.split(w.drag_paths, "\n", context.temp_allocator))
+	if data == nil {
+		drag_end()
+		return
+	}
+	defer (^win.IUnknown)(data)->Release()
+	set_drag_image(data)
+	ReleaseCapture()
+	effect: u32
+	DoDragDrop(data, &source, 0x1 | 0x2 | 0x4, &effect) // copy, move, link: the target chooses
+	// dropped back on our own window: that WM_DROPFILES is waiting in the queue; take it while
+	// the drag is still ours, so it counts as our own drop (move within a drive), not a stranger's
+	msg: MSG
+	if PeekMessageW(&msg, w.hwnd, 0x0233, 0x0233, 1) do DispatchMessageW(&msg) // PM_REMOVE
+	drag_end()
+}
 
 plat_start_drag :: proc(paths: []string, icon: []u32 = nil, iw: i32 = 0, ih: i32 = 0) {
 	if w.dragging || len(paths) == 0 do return
 	w.dragging, w.drag_inside = true, true
 	w.drag_paths = strings.join(paths, "\n")
+	if len(icon) == int(iw * ih) && iw > 0 {
+		w.drag_icon = make([]u32, len(icon))
+		copy(w.drag_icon, icon)
+		w.drag_iw, w.drag_ih = iw, ih
+	}
 	SetCapture(w.hwnd)
 }
 
 plat_dragging :: proc() -> bool {return w.dragging}
-plat_drag_icon_show :: proc(on: bool) {}
+plat_drag_icon_show :: proc(on: bool) {} // outside the window the drag helper shows it
