@@ -163,6 +163,7 @@ Ev :: struct {
 	button: u8, // 1 left, 2 middle, 3 right
 	clicks: u8,
 	wheel:  f32,
+	hwheel: f32, // horizontal scroll (touchpad), logical px; Wheel with both 0 = fingers lifted
 	key:    u32, // keysym, letters lowercased
 	mods:   Mods,
 	text:   string, // heap, freed by consumer
@@ -232,7 +233,8 @@ W :: struct {
 	last_click_btn:                               u8,
 	last_click_x, last_click_y:                   f32,
 	clicks:                                       u8,
-	wheel:                                        f32,
+	wheel, hwheel:                                f32,
+	hstop:                                        bool,
 	repeat_key:                                   u32,
 	repeat_rate, repeat_delay:                    i32,
 	repeat_next:                                  i64,
@@ -511,11 +513,14 @@ on_pointer :: proc "c" (impl, target: rawptr, op: u32, msg: ^wl_message, a: [^]w
 		}
 	case 4: // axis
 		if a[1].u == 0 do w.wheel += f32(a[2].i) / 256
+		else do w.hwheel += f32(a[2].i) / 256
 	case 5: // frame
-		if w.wheel != 0 {
-			append(&events, Ev{kind = .Wheel, x = w.px, y = w.py, wheel = -w.wheel / 10, mods = w.mods})
-			w.wheel = 0
+		if w.wheel != 0 || w.hwheel != 0 || w.hstop {
+			append(&events, Ev{kind = .Wheel, x = w.px, y = w.py, wheel = -w.wheel / 10, hwheel = w.hwheel, mods = w.mods})
+			w.wheel, w.hwheel, w.hstop = 0, 0, false
 		}
+	case 7: // axis_stop (fingers lifted)
+		if a[1].u == 1 do w.hstop = true
 	}
 	return 0
 }

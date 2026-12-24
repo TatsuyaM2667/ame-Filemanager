@@ -78,6 +78,28 @@ perm_string :: proc(m: os.Permissions) -> string {
 	return strings.clone(string(b[:]), context.temp_allocator)
 }
 
+// rwxrwxrwx as nine cells: a click turns that permission on / off (chmod).
+@(private = "file")
+perm_cells :: proc(path: string, m: os.Permissions, x, y: f32) {
+	bits := [9]os.Permission_Flag{.Read_User, .Write_User, .Execute_User, .Read_Group, .Write_Group, .Execute_Group, .Read_Other, .Write_Other, .Execute_Other}
+	cx := x
+	for f, i in bits {
+		if i > 0 && i % 3 == 0 do cx += px(10) // owner · group · others
+		cell := Rect{cx - px(3), y - px(15), px(18), px(22)}
+		on := f in m
+		if hovering(cell) do rrect(cell, px(5), HOVER)
+		RWX := [3]string{"r", "w", "x"}
+		ch := RWX[i % 3] if on else "-"
+		text(cx + px(2), y, ch, fs(13), FG if on else DIM, true)
+		if clicked(cell) {
+			nm := m ~ {f}
+			if err := os.change_mode(path, nm); err != nil do toastf("アクセス権を変えられません: %v", err)
+		}
+		cx += px(18)
+	}
+	text(cx + px(12), y, "自分・グループ・他", fs(11), DIM)
+}
+
 full_date :: proc(t: i64) -> string {
 	tt := libc.time_t(t)
 	tm := libc.localtime(&tt)^
@@ -128,7 +150,8 @@ draw_props :: proc(W, H: f32) {
 	y := r.y + px(118)
 	for row in rows {
 		text(r.x + px(28), y, row[0], fs(13), DIM)
-		text(r.x + px(120), y, ellipsize(row[1], fs(13), r.w - px(148)), fs(13), FG)
+		if row[0] == "アクセス権" && info.type != .Symlink do perm_cells(first, info.mode, r.x + px(120), y)
+		else do text(r.x + px(120), y, ellipsize(row[1], fs(13), r.w - px(148)), fs(13), FG)
 		y += px(28)
 	}
 	br := Rect{r.x + r.w - px(124), r.y + r.h - px(56), px(100), px(36)}

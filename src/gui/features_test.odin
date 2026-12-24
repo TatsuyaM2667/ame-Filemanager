@@ -542,3 +542,20 @@ test_damage :: proc(t: ^testing.T) {
 	dmg_catch_up(raw_data(old), raw_data(cur), W, W, H, 0) // unknown: all of it
 	testing.expect_value(t, old[30 * W + 30], 7)
 }
+
+@(test)
+test_swipe :: proc(t: ^testing.T) {
+	saved := app
+	defer app = saved
+	app.pending = make([dynamic]Pending, context.temp_allocator)
+	app.blocked, app.menu_open, app.dialog = false, false, .None
+	swipe(0, 0)
+	testing.expect(t, !swipe(60, 0)) // not far enough yet
+	testing.expect(t, swipe(70, 0))
+	testing.expect(t, !swipe(200, 0)) // once per swipe
+	swipe(0, 0) // fingers lifted
+	testing.expect(t, swipe(-130, 0))
+	testing.expect_value(t, len(app.pending), 2)
+	testing.expect_value(t, app.pending[0].act, Act.Forward)
+	testing.expect_value(t, app.pending[1].act, Act.Back)
+}

@@ -278,6 +278,27 @@ stats_tick :: proc() {
 	stats.partial, stats.unchanged, stats.sent_px = 0, 0, 0
 }
 
+// Two-finger swipe on a touchpad (horizontal scrolling): back / forward, once per swipe.
+@(private = "file") swipe_sum: f32
+@(private = "file") swipe_fired: bool
+@(private = "file") swipe_at: i64
+
+swipe :: proc(dx, dy: f32) -> bool {
+	if dx == 0 && dy == 0 { // fingers lifted
+		swipe_sum, swipe_fired = 0, false
+		return false
+	}
+	now := ticks_ms()
+	if now - swipe_at > 400 do swipe_sum, swipe_fired = 0, false // a new gesture
+	swipe_at = now
+	if dx == 0 || swipe_fired || app.blocked || app.menu_open || app.dialog != .None || pv.open do return false
+	swipe_sum += dx
+	if abs(swipe_sum) < 120 do return false
+	swipe_fired = true
+	push(.Forward if swipe_sum > 0 else .Back)
+	return true
+}
+
 // A redraw wanted at a time (progress, spinners): one wake-up then, instead of every frame.
 redraw_at: i64
 // What those redraws cover (buffer px), so the frame can be drawn there only (damage.odin);
@@ -2280,6 +2301,7 @@ on_event :: proc(ev: Ev) -> bool {
 	case .Wheel:
 		app.wheel += ev.wheel
 		app.mx, app.my = ev.x * app.S, ev.y * app.S
+		if swipe(ev.hwheel, ev.wheel) do return true
 	case .Key:
 		on_key(ev)
 		return true
